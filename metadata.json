@@ -1,0 +1,7 @@
+{
+  "name": "wdmedia",
+  "description": "Reproductor multimedia y cliente WebDAV optimizado para Android TV y Fire TV con soporte para control remoto D-pad y players externos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

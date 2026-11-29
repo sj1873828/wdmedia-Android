@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>wdmedia</title>
+    <link rel="stylesheet" href="style.css">
+    <style>html, body { background-color: #0a0a0a !important; color: #ffffff; }</style>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/dashjs/4.7.1/dash.all.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.8/shaka-player.compiled.js"></script>
+</head>
+<body>
+    <header class="header">
+        <div class="logo" id="mainAppLogo" tabindex="0" onclick="returnToHome(event)">
+            <span>wdmedia</span>
+        </div>
+        <div class="header-right-actions">
+            <div class="header-info"><div class="datetime" id="fechaHora"></div><div class="username" id="userName"></div></div>
+            <div id="mountDisksBtn" style="cursor: pointer; display: flex; align-items: center;" tabindex="0" title="Montar Discos">
+                <svg viewBox="0 0 24 24" fill="none" stroke="var(--text-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="28" height="28"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+            </div>
+            <div id="openExtensionsBtn" style="cursor: pointer; display: flex; align-items: center;" tabindex="0" title="Ajustes">
+                <svg viewBox="0 0 24 24" fill="#ffffff" width="28" height="28"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+            </div>
+            <div id="sshPowerBtn" style="cursor: pointer; display: flex; align-items: center; margin-left: 8px;" tabindex="0" title="Conectar SSH y Ejecutar Comando">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#ff5252" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="28" height="28"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+            </div>
+        </div>
+    </header>
+
+    <div id="serverModal" class="modal-overlay" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Servidor WebDAV Local</h2>
+                <span id="closeServerModal" class="close-button" tabindex="0">×</span>
+            </div>
+            <div class="modal-body">
+                <label>IP / Host Servidor</label>
+                <input type="text" id="serverIpInput" value="192.168.1.116" placeholder="ej. 192.168.1.116" tabindex="0">
+                <label>Puerto HTTP Servidor</label>
+                <input type="text" id="serverPortInput" value="200" placeholder="200" tabindex="0">
+                <button id="server-save-btn" tabindex="0">Guardar y Reconectar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="extensionsModal" class="settings-modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:#0d111a !important; z-index:4000; overflow-y:auto; padding:16px 20px 36px; box-sizing:border-box;">
+        <div class="settings-modal-header">
+            <div>
+                <h2 class="settings-modal-title">Ajustes</h2>
+                <span class="settings-modal-subtitle">Configuración de servidores, interfaz, diagnóstico y extensiones</span>
+            </div>
+            <button id="closeExtensionsBtn" class="settings-close-btn" tabindex="0" aria-label="Cerrar ajustes" title="Cerrar ajustes">&times;</button>
+        </div>
+
+        <div class="settings-container">
+            <!-- TEMPORIZADOR DE APAGADO -->
+            <div class="ext-config-panel" id="sleepTimerPanel">
+                <div class="ext-config-title settings-panel-head-between">
+                    <div class="settings-title-group">
+                        <span class="settings-icon-badge" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M9 2h6"></path></svg>
+                        </span>
+                        <span class="settings-panel-title">Temporizador de apagado</span>
+                    </div>
+                    <span id="sleepTimerBadge" class="sleep-timer-pill" style="display:none;"></span>
+                </div>
+                <p id="sleepTimerCountdownText" class="settings-panel-desc">Selecciona en cuántos minutos se cerrará la aplicación:</p>
+                <div class="sleep-timer-grid">
+                    <button type="button" class="sleep-preset-btn" data-minutes="15" tabindex="0">15 minutos</button>
+                    <button type="button" class="sleep-preset-btn" data-minutes="30" tabindex="0">30 minutos</button>
+                    <button type="button" class="sleep-preset-btn" data-minutes="45" tabindex="0">45 minutos</button>
+                    <button type="button" class="sleep-preset-btn" data-minutes="60" tabindex="0">60 minutos</button>
+                    <button type="button" class="sleep-preset-btn" data-minutes="90" tabindex="0">90 minutos</button>
+                    <button type="button" class="sleep-preset-btn" data-minutes="120" tabindex="0">120 minutos</button>
+                </div>
+                <button type="button" id="cancelSleepTimerBtn" class="ext-config-btn settings-btn-danger settings-btn-full" tabindex="0" style="display:none; margin-top: 4px;">Desactivar temporizador</button>
+            </div>
+
+            <!-- 1. SERVIDOR PRINCIPAL WDMEDIA -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    </span>
+                    <span class="settings-panel-title">Servidor Principal wdmedia</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="settings-form-grid">
+                        <div class="settings-field">
+                            <label for="mainServerUrlInput" class="settings-field-label">URL / Host del Servidor</label>
+                            <input type="text" id="mainServerUrlInput" placeholder="ej. 192.168.1.116 o http://192.168.1.116" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="mainServerPortInput" class="settings-field-label">Puerto HTTP</label>
+                            <input type="text" id="mainServerPortInput" placeholder="ej. 200" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="mainServerUserInput" class="settings-field-label">Usuario</label>
+                            <input type="text" id="mainServerUserInput" placeholder="Usuario (opcional)" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="mainServerPassInput" class="settings-field-label">Contraseña</label>
+                            <input type="password" id="mainServerPassInput" placeholder="Contraseña (opcional)" tabindex="0">
+                        </div>
+                    </div>
+                    <button id="mainServerSaveBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Guardar y Reconectar Servidor</button>
+                </div>
+            </div>
+
+            <!-- SERVIDOR DE CANALES DE IPTV -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 16.1A5 5 0 0 1 5.9 13M2 12.1A9 9 0 0 1 9.9 8M2 8.1A13 13 0 0 1 13.9 3M12 20h.01"></path></svg>
+                    </span>
+                    <span class="settings-panel-title">Servidor de Canales de IPTV</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="settings-field">
+                        <label for="iptvServerUrlInput" class="settings-field-label">URL / Ruta de Canales IPTV (o carpeta WebDAV)</label>
+                        <input type="text" id="iptvServerUrlInput" placeholder="ej. http://192.168.1.116/dav/web/wdtv/" tabindex="0">
+                    </div>
+                    <div class="settings-form-grid">
+                        <div class="settings-field">
+                            <label for="iptvServerUserInput" class="settings-field-label">Usuario</label>
+                            <input type="text" id="iptvServerUserInput" placeholder="Usuario (opcional)" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="iptvServerPassInput" class="settings-field-label">Contraseña</label>
+                            <input type="password" id="iptvServerPassInput" placeholder="Contraseña (opcional)" tabindex="0">
+                        </div>
+                    </div>
+                    <button id="iptvServerSaveBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Guardar Servidor de IPTV</button>
+                </div>
+            </div>
+
+            <!-- SERVIDOR PELÍCULAS ALTA CALIDAD (WEBDAV) -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M7 4v16M17 4v16M2 12h20"></path></svg>
+                    </span>
+                    <span class="settings-panel-title">Servidor Películas Alta Calidad (WebDAV)</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="settings-field">
+                        <label for="hqServerUrlInput" class="settings-field-label">URL del Servidor WebDAV</label>
+                        <input type="text" id="hqServerUrlInput" value="http://192.168.1.116:55055" placeholder="ej. http://192.168.1.116:55055" tabindex="0">
+                    </div>
+                    <div class="settings-form-grid">
+                        <div class="settings-field">
+                            <label for="hqServerUserInput" class="settings-field-label">Usuario (opcional)</label>
+                            <input type="text" id="hqServerUserInput" placeholder="Dejar vacío si no requiere autenticación" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="hqServerPassInput" class="settings-field-label">Contraseña (opcional)</label>
+                            <input type="password" id="hqServerPassInput" placeholder="Dejar vacío si no requiere autenticación" tabindex="0">
+                        </div>
+                    </div>
+                    <button id="hqServerSaveBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Guardar Servidor Películas Alta Calidad</button>
+                </div>
+            </div>
+
+            <!-- 2. MODO DE INTERFAZ -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                    </span>
+                    <span class="settings-panel-title">Modo de Interfaz de la Aplicación (Android TV vs Móvil vs Fire TV)</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="mode-radio-group">
+                        <label class="mode-radio-card" for="modeTvRadio">
+                            <input type="radio" name="appVersionMode" value="tv" id="modeTvRadio" checked>
+                            <span class="mode-radio-text">
+                                <strong>Android TV</strong>
+                                <small>Horizontal / Mando D-Pad</small>
+                            </span>
+                        </label>
+                        <label class="mode-radio-card" for="modeMobileRadio">
+                            <input type="radio" name="appVersionMode" value="mobile" id="modeMobileRadio">
+                            <span class="mode-radio-text">
+                                <strong>Móvil / Android</strong>
+                                <small>Responsive / Táctil vertical</small>
+                            </span>
+                        </label>
+                        <label class="mode-radio-card" for="modeFireTvRadio">
+                            <input type="radio" name="appVersionMode" value="firetv" id="modeFireTvRadio">
+                            <span class="mode-radio-text">
+                                <strong>Amazon Fire TV</strong>
+                                <small>Optimizado FireOS / IPTV Nativo</small>
+                            </span>
+                        </label>
+                    </div>
+                    <button id="saveAppModeBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Aplicar y Guardar Modo</button>
+                </div>
+            </div>
+
+            <!-- SERVIDOR SSH -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+                    </span>
+                    <span class="settings-panel-title">Servidor SSH</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="settings-form-grid">
+                        <div class="settings-field">
+                            <label for="sshServerInput" class="settings-field-label">Servidor SSH (URL o dirección)</label>
+                            <input type="text" id="sshServerInput" placeholder="ej. 192.168.1.50 o usuario@192.168.1.50" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="sshPortInput" class="settings-field-label">Puerto</label>
+                            <input type="number" id="sshPortInput" value="22" placeholder="22" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="sshUserInput" class="settings-field-label">Usuario</label>
+                            <input type="text" id="sshUserInput" placeholder="ej. root" tabindex="0">
+                        </div>
+                        <div class="settings-field">
+                            <label for="sshPassInput" class="settings-field-label">Contraseña (opcional si usas clave)</label>
+                            <input type="password" id="sshPassInput" placeholder="Contraseña SSH" tabindex="0">
+                        </div>
+                    </div>
+                    <div class="settings-field">
+                        <label for="sshKeyPathInput" class="settings-field-label">Ruta del archivo id_rsa</label>
+                        <div class="settings-inline-picker">
+                            <input type="text" id="sshKeyPathInput" placeholder="ej. .ssh/id_rsa o ruta del archivo" tabindex="0" style="flex: 1; margin-bottom: 0;">
+                            <input type="file" id="sshKeyFileInput" style="display: none;">
+                            <button id="sshKeyPickBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Seleccionar Archivo</button>
+                        </div>
+                    </div>
+                    <div class="settings-field">
+                        <label for="sshCommandInput" class="settings-field-label">Comando</label>
+                        <input type="text" id="sshCommandInput" placeholder="ej. sudo shutdown -h now" tabindex="0">
+                    </div>
+                    <label for="sshTerminalCheckbox" class="settings-checkbox-card">
+                        <input type="checkbox" id="sshTerminalCheckbox" tabindex="0">
+                        <span>Terminal (Mostrar consola en tiempo real abajo)</span>
+                    </label>
+                    <button id="sshServerSaveBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Guardar Configuración SSH</button>
+                </div>
+            </div>
+
+            <!-- GESTIÓN DE PARÁMETROS (EXPORTAR / IMPORTAR JSON) -->
+            <div class="ext-config-panel" id="paramsManagementPanel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                    </span>
+                    <span class="settings-panel-title">Parámetros de la Aplicación (JSON)</span>
+                </div>
+                <p class="settings-panel-desc">
+                    Exporta o importa toda tu configuración respetando nombres, valores y tipos de datos originales.
+                </p>
+                <div class="settings-action-row">
+                    <button id="exportParamsJsonBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Exportar JSON</button>
+                    <button id="showImportParamsBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Importar JSON</button>
+                    <button id="saveParamsJsonFileBtn" class="ext-config-btn settings-btn-primary" style="display:none;" tabindex="0">Guardar archivo .json</button>
+                </div>
+                <div id="paramsJsonBox" style="display: none; margin-top: 14px;">
+                    <label for="paramsJsonTextarea" class="settings-field-label">Contenido JSON de parámetros</label>
+                    <textarea id="paramsJsonTextarea" class="settings-json-textarea" rows="8" placeholder='Pega aquí el contenido JSON exportado, por ejemplo: {"app":"wdmedia","version":1,"parameters":{...}}' tabindex="0"></textarea>
+                    <div class="settings-action-row" style="margin-top: 10px;">
+                        <button id="confirmImportParamsBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Importar</button>
+                        <button id="closeParamsJsonBoxBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Cerrar</button>
+                    </div>
+                </div>
+                <div id="paramsJsonStatus" class="settings-status-banner" style="display: none;" role="status" aria-live="polite"></div>
+            </div>
+
+            <!-- REGISTRO DE LOGS DE DIAGNÓSTICO -->
+            <div class="ext-config-panel" id="diagnosticLogsPanel">
+                <div class="ext-config-title settings-panel-head-between">
+                    <div class="settings-title-group">
+                        <span class="settings-icon-badge" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                        </span>
+                        <span class="settings-panel-title">Registro de Logs</span>
+                    </div>
+                    <label class="diag-switch-label" for="enableLogsToggle" tabindex="0">
+                        <span style="font-size:0.95rem; font-weight:700; color:#ffffff;">Habilitar logs</span>
+                        <input type="checkbox" id="enableLogsToggle" class="diag-switch-input" aria-label="Habilitar logs">
+                        <span class="diag-switch-slider" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <p class="settings-panel-desc">
+                    Desactivado por defecto: cuando está apagado no se registra ni monitoriza nada. Al volver a habilitarlo, continúa añadiendo eventos al archivo privado actual (máx. 512 KB con rotación automática de los registros más recientes) hasta que uses «Borrar logs». Registra errores, stack traces, bloqueos del hilo principal, frames lentos de scroll, CPU y memoria sin guardar contraseñas ni tokens.
+                </p>
+                <div id="logsStatusSummary" class="diag-status-pill">Estado: Deshabilitado · 0 bytes</div>
+                <div class="settings-action-row" style="margin-top: 12px;">
+                    <button id="copyLogsBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Copiar logs</button>
+                    <button id="clearLogsBtn" class="ext-config-btn settings-btn-danger" tabindex="0">Borrar logs</button>
+                </div>
+                <div id="clearLogsConfirmBox" class="diag-confirm-box" style="display: none;">
+                    <span style="font-size:0.9rem; color:#fecaca; font-weight:600;">¿Seguro que quieres borrar los logs guardados para empezar desde cero?</span>
+                    <div class="settings-action-row" style="margin-top: 10px;">
+                        <button id="confirmClearLogsBtn" class="ext-config-btn settings-btn-danger-solid" tabindex="0">Confirmar borrado</button>
+                        <button id="cancelClearLogsBtn" class="ext-config-btn settings-btn-primary" tabindex="0">Cancelar</button>
+                    </div>
+                </div>
+                <div id="logsActionStatus" class="settings-status-banner" style="display: none;" role="status" aria-live="polite"></div>
+            </div>
+
+            <!-- 3. CONFIGURAR EXTENSIONES WEBDAV -->
+            <div class="ext-config-panel">
+                <div class="ext-config-title settings-title-group">
+                    <span class="settings-icon-badge" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5s-1.12-2.5-2.5-2.5z"/></svg>
+                    </span>
+                    <span class="settings-panel-title">Extensiones Adicionales (WebDAV / HTTP)</span>
+                </div>
+                <div class="settings-form-stack">
+                    <div class="ext-config-row">
+                        <input type="text" id="extServerUrlInput" placeholder="URL Servidor (ej. http://192.168.1.116/dav/...)" tabindex="0" style="flex:2;">
+                        <input type="text" id="extUserInput" placeholder="Usuario (opcional)" tabindex="0" style="flex:1;">
+                        <input type="password" id="extPassInput" placeholder="Contraseña (opcional)" tabindex="0" style="flex:1;">
+                    </div>
+                    <button id="extConnectBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Conectar / Cargar</button>
+                </div>
+            </div>
+
+            <ul id="extensionsList" class="settings-extensions-grid"></ul>
+        </div>
+    </div>
+
+    <div id="home-view">
+        <main class="main-container">
+            <section class="section fade-in" id="ultimas-reproducciones-section">
+                <h2 class="section-title">Últimas Reproducciones</h2>
+                <div class="latest-plays-grid" id="latestPlaysGrid"></div>
+            </section>
+            <section class="section fade-in" id="categorias-section">
+                <h2 class="section-title">Categorías</h2>
+                <div class="category-grid" id="categoriasGrid"></div>
+            </section>
+            <section class="section fade-in" id="recientes-section">
+                <h2 class="section-title">Reproducido Recientemente</h2>
+                <div class="recent-grid" id="carruselContainer"></div>
+                <div class="action-buttons"><button class="btn" id="btnRefreshHome" tabindex="0" onclick="refreshHomePage()"><svg viewBox="0 0 24 24" class="btn-icon-svg" style="width: 18px; height: 18px; vertical-align: middle; margin-right: 6px;" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="loading" id="loadingSpinner" style="display: none;"></span><span id="refreshText">Actualizar</span></button></div>
+            </section>
+        </main>
+    </div>
+
+    <div id="gallery-view" style="display: none;">
+        <div id="fechaHora-gallery">
+            <div id="header-left"><div id="sidebar-profile"><img id="profile-image" src="" alt="Profile"><span id="profile-username"></span></div><span id="fecha-gal"></span></div>
+            <div id="date-time-container"><span id="hora-gal"></span></div>
+        </div>
+        
+        <div class="header-series">
+            <div class="header-right-controls">
+                <a href="javascript:void(0)" onclick="returnToHome(event)" class="sync-btn-link" tabindex="0" title="Inicio"><svg viewBox="0 0 24 24" fill="#000000" style="width: 29px; height: 29px;"><g><rect fill-rule="nonzero" x="0" y="0" width="24" height="24"></rect><path d="M5,10 L5,19 C5,19.5523 5.44772,20 6,20 L18,20 C18.5523,20 19,19.5523 19,19 L19,10" stroke="#377cfb" stroke-width="2" stroke-linecap="round"></path><path d="M21,11 L12.307,4.23875 C12.1264,4.09832 11.8736,4.09832 11.693,4.23875 L3,11" stroke="#377cfb" stroke-width="2" stroke-linecap="round"></path></g></svg></a>
+                <a href="javascript:void(0)" class="sync-btn-link" id="downloadCloudBtn" tabindex="0" title="Descargar biblioteca del servidor" onclick="descargarBiblioteca(event)"><svg class="sync-icon" viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg></a>
+                <a href="javascript:void(0)" class="sync-btn-link" id="syncIconBtn" tabindex="0" title="Sincronizar con la ruta" onclick="sincronizar(event)"><svg class="sync-icon" viewBox="0 0 512 512"><path d="M370.72 133.28C339.458 104.008 298.888 87.962 255.848 88c-77.458.068-144.328 53.178-162.791 126.85-1.344 5.363-6.122 9.15-11.651 9.15H24.103c-7.498 0-13.194-6.807-11.807-14.176C33.933 94.924 134.813 8 256 8c66.448 0 126.791 26.136 171.315 68.685L463.03 40.97C478.149 25.851 504 36.559 504 57.941V192c0 13.255-10.745 24 24-24H345.941c-21.382 0-32.09-25.851-16.971-40.971l41.75-41.749zM32 296h134.059c21.382 0 32.09 25.851 16.971 40.971l-41.75 41.75c31.262 29.273 71.835 45.319 114.876 45.28 77.418-.07 144.315-53.144 162.787-126.849 1.344-5.363-6.122-9.15 11.651-9.15h57.304c7.498 0 13.194 6.807 11.807-14.176C478.067 417.076 377.187 504 256 504c-66.448 0-126.791-26.136-171.315-68.685L48.97 471.03C33.851 486.149 8 475.441 8 454.059V320c0-13.255 10.745 24 24-24z"/></svg></a>
+                <a href="javascript:void(0)" class="sync-btn-link" id="hideManagerBtn" tabindex="0" title="Ocultar / Desocultar portadas" onclick="openHideModal(event)"><svg class="sync-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg></a>
+                <a href="javascript:void(0)" class="sync-btn-link" id="randomPreviewBtn" tabindex="0" title="Previsualización Aleatoria (45%)" onclick="reproducirAleatorio(event)"><svg class="sync-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></a>
+                <a href="javascript:void(0)" class="sync-btn-link" id="randomPlayBtn" tabindex="0" title="Reproducir Aleatorio" onclick="reproducirAleatorio(event)"><svg class="sync-icon" viewBox="0 0 512 512"><path d="M384 32H128C75 32 32 75 32 128v256c0 53 43 96 96 96h256c53 0 96-43 96-96V128c0-53-43-96-96-96zM160 192c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm0 192c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm96-96c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm96 96c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32zm0-192c-17.67 0-32-14.33-32-32s14.33-32 32-32 32 14.33 32 32-14.33 32-32 32z"/></svg></a>
+            </div>
+            <div id="viewSelectionContainer">
+                <h2 id="showAllSeriesBtn" class="view-link active" tabindex="0">Ultimas...</h2>
+                <h2 id="showLatestPlaysBtn" class="view-link" tabindex="0">Últimas Reproducciones</h2>
+                <h2 id="showWatchLaterBtn" class="view-link" tabindex="0">Ver más tarde</h2>
+            </div>
+        </div>
+
+        <div class="filter-box"><input type="text" id="filterInput" placeholder="Buscar..." tabindex="0"><button id="searchButton" tabindex="0">Buscar</button></div>
+        
+        <!-- BARRA DE GESTION MULTISELECCION OCULTAR / DESOCULTAR -->
+        <div id="hideModeControls" class="hide-mode-toolbar" style="display: none;">
+            <div class="hide-toolbar-info">
+                <span id="hideModeIcon" class="hide-toolbar-icon">👁️🚫</span>
+                <span id="hideModeTitle" class="hide-toolbar-title">Modo Ocultar: Selecciona las portadas que deseas ocultar</span>
+                <span id="hideSelectedCountBadge" class="selection-badge">0 seleccionadas</span>
+            </div>
+            <div class="hide-toolbar-actions">
+                <button id="toggleSelectAllHideBtn" class="btn-action" tabindex="0">Seleccionar Todo</button>
+                <button id="executeHideActionBtn" class="btn-action btn-danger-pill" tabindex="0">Ocultar</button>
+                <button id="exitHideModeBtn" class="btn-action" tabindex="0">Cancelar</button>
+            </div>
+        </div>
+
+        <div id="selectionControls" style="display: none;"><button id="deleteSelectedBtn" tabindex="0">Borrar Seleccionados</button><button id="cancelSelectionBtn" tabindex="0">Cancelar</button></div>
+        <div id="galleryContainer" class="gallery-container"></div>
+        <div class="pagination"><button id="prevPageBtn">Anterior</button><span id="paginationInfo">Página 1 de 1</span><button id="nextPageBtn">Siguiente</button></div>
+        <div class="image-count"><span id="imageCountText">0 Títulos</span></div>
+        
+        <div class="page-nav-controls">
+            <button id="scrollToTopBtn" title="Ir al inicio" tabindex="0">
+                <svg viewBox="-0.5 0 25 25" fill="none"><path d="M12 22.4199C17.5228 22.4199 22 17.9428 22 12.4199C22 6.89707 17.5228 2.41992 12 2.41992C6.47715 2.41992 2 6.89707 2 12.4199C2 17.9428 6.47715 22.4199 12 22.4199Z" stroke="#cccccc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M8 13.8599L10.87 10.8C11.0125 10.6416 11.1868 10.5149 11.3815 10.4282C11.5761 10.3415 11.7869 10.2966 12 10.2966C12.2131 10.2966 12.4239 10.3415 12.6185 10.4282C12.8132 10.5149 12.9875 10.6416 13.13 10.8L16 13.8599" stroke="#cccccc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+            <button id="scrollToNextPageBtn" title="Cargar más" tabindex="0">
+                <svg viewBox="-0.5 0 25 25" fill="none"><path d="M12 22.4199C17.5228 22.4199 22 17.9428 22 12.4199C22 6.89707 17.5228 2.41992 12 2.41992C6.47715 2.41992 2 6.89707 2 12.4199C2 17.9428 6.47715 22.4199 12 22.4199Z" stroke="#cccccc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M16 10.99L13.13 14.05C12.9858 14.2058 12.811 14.3298 12.6166 14.4148C12.4221 14.4998 12.2122 14.5437 12 14.5437C11.7878 14.5437 11.5779 14.4998 11.3834 14.4148C11.189 14.3298 11.0142 14.2058 10.87 14.05L8 10.99" stroke="#cccccc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+        </div>
+    </div>
+
+    <div id="details-view" style="display: none;">
+        <div class="details-backdrop"><img id="detail-backdrop-img" src="" alt=""></div>
+        <div class="details-container">
+            <div class="hero-section" id="heroSection">
+                <div class="hero-poster"><img id="detail-poster-img" src="" alt=""></div>
+                <div class="hero-info">
+                    <div class="hero-logo-title"><h1 id="detail-title"></h1></div>
+                    <div class="hero-controls">
+                        <button class="btn-action" id="btn-back" tabindex="0"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"></path></svg>Atrás</button>
+                        <button class="btn-action" id="btn-update" tabindex="0"><svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"></path></svg>Actualizar</button>
+                        
+                        <!-- BOTON SELECTOR DE REPRODUCTOR ADAPTADO PARA ANDROID TV Y MOVIL -->
+                        <button id="playerSelectorBtn" class="btn-action player-selector-btn" tabindex="0" title="Cambiar Reproductor" onclick="openPlayerModal(event)">
+                            <span id="playerSelectorIcon">🎬</span>
+                            <span id="playerSelectorLabel">Player Interno</span>
+                            <span class="player-caret">▼</span>
+                        </button>
+                        <select id="playerSelector" class="player-selector-tv" style="display: none;" tabindex="-1">
+                            <option value="interno" selected>Player Interno</option>
+                            <option value="mpv">MPV</option>
+                            <option value="nova">Nova</option>
+                            <option value="vlc">VLC</option>
+                            <option value="generic">Externo</option>
+                        </select>
+
+                        <label class="toggle-later" tabindex="0"><input type="checkbox" id="playAllCheckbox" class="toggle-checkbox" checked>Reproducir Todo</label>
+                        <button class="btn-action" id="btn-delete-watched" tabindex="0">Borrar ya vistos</button>
+                        <button class="btn-action btn-hide-single" id="btn-hide-single-item" tabindex="0" title="Ocultar"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="vertical-align:middle;margin-right:6px;"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg><span id="btn-hide-single-label">Ocultar serie</span></button>
+                        <button class="btn-action btn-download-hero" id="btn-download-hero" tabindex="0" title="Descargar"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="vertical-align:middle;margin-right:6px;"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg><span id="btn-download-hero-label">Descargar</span></button>
+                        <button class="btn-action" id="btn-home-details" title="Ir a Inicio" tabindex="0"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" fill="white"/></svg></button>
+                        <label class="toggle-later" tabindex="0"><input type="checkbox" id="enCursoCheckbox" class="toggle-checkbox">Ver más tarde</label>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                        <div class="stats-text" id="episodeCount">Total: 0 | Vistos: 0 | Pendientes: 0</div>
+                        <div id="hero-filesize" class="hero-filesize-badge" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="audioMaterialPlayer" class="mat-player-container">
+                <button id="matCloseBtn" class="mat-close-btn" title="Cerrar reproductor" tabindex="0">×</button>
+                <div class="cover-container" id="matCoverContainer">
+                    <img id="matCoverImage" src="" alt="Portada del Audio">
+                </div>
+                <audio id="matAudioPlayer"><source id="matAudioSource" src="" type="audio/webm"></audio>
+                <div class="mat-player-info" id="matPlayerInfo">Esperando...</div>
+                <span class="mat-time-display" id="matTimeDisplay">0:00 / 0:00</span>
+                <div class="mat-progress-container" id="matProgressContainer" tabindex="0">
+                    <div class="mat-progress-bar" id="matProgressBar"></div>
+                </div>
+                <div class="mat-play-controls">
+                    <button class="mat-icon-button" id="matSkipBack5Button" title="Retroceder 5s" tabindex="0"><svg viewBox="0 0 24 24" fill="none"><path d="M13 8.76844L19.0966 4.30838C20.3991 3.41122 21.9998 4.57895 21.9998 6.42632L21.9998 17.5737C21.9998 19.4211 20.3991 20.5888 19.0966 19.6916L13 15.2316" stroke="#000000" stroke-width="1.5"></path><path d="M2.92136 10.1468C1.69288 10.9545 1.69288 13.0455 2.92135 13.8532L10.3388 18.7302C11.5327 19.5152 13 18.4934 13 16.877L13 7.12303C13 5.50658 11.5327 4.48482 10.3388 5.26983L2.92136 10.1468Z" stroke="#000000" stroke-width="1.5"></path></svg></button>
+                    <button class="mat-icon-button" id="matPlayButton" title="Reproducir/Pausar" tabindex="0" style="width: 56px; height: 56px; border-radius: 28px;"><svg viewBox="0 0 24 24" fill="none"><path d="M20.4086 9.35258C22.5305 10.5065 22.5305 13.4935 20.4086 14.6474L7.59662 21.6145C5.53435 22.736 3 21.2763 3 18.9671L3 5.0329C3 2.72368 5.53435 1.26402 7.59661 2.38548L20.4086 9.35258Z" stroke="#000000" stroke-width="1.5"></path></svg></button>
+                    <button class="mat-icon-button" id="matSkipForward5Button" title="Adelantar 5s" tabindex="0"><svg viewBox="0 0 24 24" fill="none"><path d="M10.9998 8.76844L4.90312 4.30838C3.60064 3.41122 2 4.57895 2 6.42632L2 17.5737C2 19.4211 3.60065 20.5888 4.90313 19.6916L10.9998 15.2316" stroke="#000000" stroke-width="1.5"></path><path d="M21.0786 10.1468C22.3071 10.9545 22.3071 13.0455 21.0786 13.8532L13.6612 18.7302C12.4673 19.5152 11 18.4934 11 16.877L11 7.12303C11 5.50658 12.4673 4.48482 13.6612 5.26983L21.0786 10.1468Z" stroke="#000000" stroke-width="1.5"></path></svg></button>
+                </div>
+                <div class="mat-skip-controls">
+                    <button class="mat-player-button" id="matSkipBackButton" tabindex="0">30s</button>
+                    <button class="mat-icon-button" id="matStopButton" title="Detener" tabindex="0"><svg viewBox="0 0 24 24" fill="none"><path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" stroke="#000000" stroke-width="1.5"></path></svg></button>
+                    <button class="mat-player-button" id="matSkipForwardButton" tabindex="0">30s</button>
+                </div>
+                <div class="mat-additional-controls">
+                    <select id="matSpeedControl" class="mat-player-button" tabindex="0">
+                        <option value="1">x1</option><option value="1.2">x1.2</option><option value="1.5">x1.5</option><option value="2">x2</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="list-section"><h3 class="list-title">Continuar Viendo</h3><div class="episode-list" id="continue-watching-list"></div></div>
+            <div class="list-section"><h3 class="list-title">Archivos / Episodios</h3><div class="episode-list" id="files-list"></div></div>
+            <div class="list-section"><h3 class="list-title">Ya Vistos</h3><div class="episode-list" id="seen-list"></div></div>
+        </div>
+    </div>
+
+    <div id="notification" class="notification"></div>
+
+    <div id="playerWeb3Container" style="display: none;">
+        <div class="player-container mpv-player-container">
+            <div class="mpv-top-bar">
+                <button class="close-btn" id="player3CloseBtn" tabindex="0" title="Cerrar reproductor">×</button>
+                <div id="webPlayerTitle" class="mpv-video-title">Video</div>
+                <div class="mpv-badge-pill">MPV Interno</div>
+            </div>
+            <div class="video-wrapper">
+                <video id="mainVideo" preload="metadata" crossorigin="anonymous"></video>
+                <div id="webSubtitleOverlay" class="web-subtitle-overlay" style="display:none;"></div>
+                <div id="webSeekFeedback" class="web-seek-feedback" style="display:none;"></div>
+            </div>
+            <div class="player-controls mpv-controls" id="playerControls">
+                <div class="progress-container" id="progressContainer" tabindex="0">
+                    <div class="progress-bar" id="progressBar"></div>
+                </div>
+                <div class="control-bar mpv-control-bar">
+                    <button class="play-pause-btn" id="playPauseBtn" tabindex="0" title="Reproducir / Pausa">▶</button>
+                    <button class="play-pause-btn btn-jump-seek" id="btnSeekBack10" tabindex="0" title="Retroceder 10s">-10s</button>
+                    <button class="play-pause-btn btn-jump-seek" id="btnSeekForward10" tabindex="0" title="Adelantar 10s">+10s</button>
+                    <div class="time-display" id="timeDisplay">00:00 / 00:00</div>
+                    <button class="play-pause-btn" id="fsToggleBtn" tabindex="0" title="Pantalla completa">⛶</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- MODAL SELECCION DE REPRODUCTOR (OPTIMIZADO PARA MANDO ANDROID TV Y TÁCTIL) -->
+    <div id="playerModalDialog" class="modal-overlay" style="display: none; z-index: 5500; align-items: center; justify-content: center; background: rgba(0,0,0,0.85);">
+        <div class="modal-content player-modal-content" style="max-width: 480px; width: 90%; background: #16181f; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15); padding: 22px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <h3 style="margin: 0; color: #ffffff; font-size: 1.25rem;">Seleccionar Reproductor</h3>
+                <button id="closePlayerModalBtn" class="modal-close-btn" style="background: transparent; border: none; color: #aaa; font-size: 1.5rem; cursor: pointer; padding: 4px 8px;" tabindex="0">✕</button>
+            </div>
+            <p style="color: #9aa0a6; font-size: 0.9rem; margin-bottom: 18px;">Elige el reproductor para series, películas y videos:</p>
+            <div class="player-choices-grid" style="display: flex; flex-direction: column; gap: 10px;">
+                <button class="player-choice-option" data-player="interno" tabindex="0">
+                    <span class="player-opt-icon">🎬</span>
+                    <div class="player-opt-text">
+                        <strong class="player-opt-name">Player Interno</strong>
+                        <small class="player-opt-desc">Integrado (Recomendado, reanuda donde lo dejaste)</small>
+                    </div>
+                    <span class="player-opt-check">✓</span>
+                </button>
+                <button class="player-choice-option" data-player="mpv" tabindex="0">
+                    <span class="player-opt-icon">⚡</span>
+                    <div class="player-opt-text">
+                        <strong class="player-opt-name">MPV Player</strong>
+                        <small class="player-opt-desc">App externa de alto rendimiento</small>
+                    </div>
+                    <span class="player-opt-check">✓</span>
+                </button>
+                <button class="player-choice-option" data-player="nova" tabindex="0">
+                    <span class="player-opt-icon">🌟</span>
+                    <div class="player-opt-text">
+                        <strong class="player-opt-name">Nova Video Player</strong>
+                        <small class="player-opt-desc">App externa con aceleración hardware</small>
+                    </div>
+                    <span class="player-opt-check">✓</span>
+                </button>
+                <button class="player-choice-option" data-player="vlc" tabindex="0">
+                    <span class="player-opt-icon">🟧</span>
+                    <div class="player-opt-text">
+                        <strong class="player-opt-name">VLC</strong>
+                        <small class="player-opt-desc">App externa VideoLAN VLC</small>
+                    </div>
+                    <span class="player-opt-check">✓</span>
+                </button>
+                <button class="player-choice-option" data-player="generic" tabindex="0">
+                    <span class="player-opt-icon">🔗</span>
+                    <div class="player-opt-text">
+                        <strong class="player-opt-name">Otro Reproductor</strong>
+                        <small class="player-opt-desc">Selector de apps del sistema Android</small>
+                    </div>
+                    <span class="player-opt-check">✓</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL GESTION DE PORTADAS OCULTAR / DESOCULTAR -->
+    <div id="hideManagerModal" class="modal-overlay" style="display: none; z-index: 5500; align-items: center; justify-content: center; background: rgba(0,0,0,0.85);">
+        <div class="modal-content hide-manager-content" style="max-width: 480px; width: 90%; background: #16181f; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15); padding: 22px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <h3 style="margin: 0; color: #ffffff; font-size: 1.25rem;">Gestión de Portadas</h3>
+                <button id="closeHideModalBtn" class="modal-close-btn" style="background: transparent; border: none; color: #aaa; font-size: 1.5rem; cursor: pointer; padding: 4px 8px;" tabindex="0">✕</button>
+            </div>
+            <p style="color: #9aa0a6; font-size: 0.9rem; margin-bottom: 18px;">Selecciona la acción que deseas realizar en esta sección:</p>
+            <div style="display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px;">
+                <button id="startHideModeBtn" class="hide-modal-action-btn btn-danger-action" style="display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 10px; background: rgba(220, 53, 69, 0.15); border: 1px solid rgba(220, 53, 69, 0.4); color: #fff; cursor: pointer; text-align: left;" tabindex="0">
+                    <span style="font-size: 1.6rem;">👁️🚫</span>
+                    <div style="flex: 1;">
+                        <strong style="display: block; font-size: 1.05rem; color: #ff6b6b;">Ocultar Portadas</strong>
+                        <small style="color: #ddd;">Habilita multiselección para ocultar portadas y no volver a verlas</small>
+                    </div>
+                </button>
+                <button id="startUnhideModeBtn" class="hide-modal-action-btn btn-success-action" style="display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 10px; background: rgba(40, 167, 69, 0.15); border: 1px solid rgba(40, 167, 69, 0.4); color: #fff; cursor: pointer; text-align: left;" tabindex="0">
+                    <span style="font-size: 1.6rem;">👁️✨</span>
+                    <div style="flex: 1;">
+                        <strong style="display: block; font-size: 1.05rem; color: #51cf66;">Desocultar Portadas</strong>
+                        <small style="color: #ddd;">Muestra todas las portadas ocultas para volver a hacerlas visibles</small>
+                    </div>
+                </button>
+            </div>
+            <div id="hiddenCountInfo" style="text-align: center; color: #888; font-size: 0.85rem; padding-top: 8px; border-top: 1px solid #2a2d36;">Portadas ocultas actualmente: 0</div>
+        </div>
+    </div>
+
+    <div id="startupModeModal" class="modal-overlay" style="display: none; z-index: 6000; align-items: center; justify-content: center; background: rgba(0,0,0,0.85);">
+        <div class="modal-content" style="max-width: 480px; width: 92%; text-align: center; padding: 28px; border-radius: 16px;">
+            <h2 style="margin-bottom: 12px; color: #ffffff; font-size: 1.45rem;">Bienvenido a wdmedia</h2>
+            <p style="color: #9ca3af; margin-bottom: 22px; font-size: 0.95rem;">Selecciona el modo de interfaz que deseas utilizar en este dispositivo:</p>
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                <button id="startupTvBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Versión Android TV (Optimizado para mando D-Pad)</button>
+                <button id="startupMobileBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Versión Móvil (Táctil / Vertical responsive)</button>
+                <button id="startupFireTvBtn" class="ext-config-btn settings-btn-primary settings-btn-full" tabindex="0">Versión Amazon Fire TV (Optimizado FireOS / IPTV Nativo)</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="sshTerminalConsole" style="display: none; position: fixed; bottom: 0; left: 0; width: 100%; height: 220px; background: rgba(10, 10, 10, 0.95); border-top: 2px solid #0075eb; z-index: 6000; padding: 12px; box-sizing: border-box; font-family: monospace; color: #00ff66; box-shadow: 0 -4px 20px rgba(0,0,0,0.8);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid #333; padding-bottom: 6px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="width: 10px; height: 10px; background: #ff5252; border-radius: 50%; display: inline-block;"></span>
+                <span style="width: 10px; height: 10px; background: #ffbd44; border-radius: 50%; display: inline-block;"></span>
+                <span style="width: 10px; height: 10px; background: #00ca4e; border-radius: 50%; display: inline-block;"></span>
+                <strong style="color: #fff; font-size: 0.9rem; margin-left: 6px;">Terminal SSH</strong>
+            </div>
+            <button id="closeSshTerminalBtn" style="background: #222; border: 1px solid #444; color: #fff; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 0.85rem;" tabindex="0">Cerrar</button>
+        </div>
+        <div id="sshTerminalOutput" style="width: 100%; height: calc(100% - 35px); overflow-y: auto; white-space: pre-wrap; word-break: break-all; font-size: 0.85rem; line-height: 1.4; background: #000; padding: 8px; border-radius: 4px; border: 1px solid #222;"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

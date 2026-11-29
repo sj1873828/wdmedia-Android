@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebDAV Media Manager v7.5 (Local Cover View)</title>
+    <style>
+        :root {
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --text-color: #e0e0e0;
+            --accent-color: #3b82f6;
+            --accent-hover: #2563eb;
+            --success-color: #10b981;
+            --error-color: #ef4444;
+            --warning-color: #f59e0b;
+            --local-color: #a78bfa;
+            --border-radius: 8px;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        header { text-align: center; margin-bottom: 20px; position: relative; width: 100%; max-width: 900px; }
+        h1 { margin: 0; font-weight: 300; letter-spacing: 1px; }
+
+        .back-link {
+            position: absolute; left: 0; top: 4px;
+            color: var(--accent-color); text-decoration: none; font-weight: 600;
+            font-size: 0.95rem; padding: 6px 12px; border-radius: 6px;
+            background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.3);
+            transition: background 0.2s;
+        }
+        .back-link:hover { background: rgba(59, 130, 246, 0.25); }
+        
+        .settings-toggle {
+            background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #888;
+            transition: color 0.3s, transform 0.3s; position: absolute; right: 0; top: 0;
+        }
+        .settings-toggle:hover { color: var(--text-color); transform: rotate(90deg); }
+
+        .container { width: 100%; max-width: 900px; display: grid; gap: 20px; }
+        .panel { background-color: var(--card-bg); padding: 20px; border-radius: var(--border-radius); box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+
+        #configPanelContent { display: none; margin-top: 15px; border-top: 1px solid #333; padding-top: 15px; animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        @media (max-width: 600px) { .config-grid { grid-template-columns: 1fr; } }
+
+        .form-group { display: flex; flex-direction: column; margin-bottom: 15px; }
+        .input-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .input-header label { margin: 0; font-size: 0.9em; color: #aaa; cursor: pointer; display: flex; align-items: center; gap: 5px; }
+        
+        input[type="text"] { background-color: #2c2c2c; border: 1px solid #444; color: white; padding: 10px; border-radius: 4px; outline: none; transition: border-color 0.2s; width: 100%; box-sizing: border-box; }
+        input[type="text"]:focus { border-color: var(--accent-color); }
+
+        .action-buttons { display: flex; gap: 10px; margin-top: 15px; }
+        .btn {
+            background-color: var(--accent-color); color: white; border: none; padding: 12px 24px;
+            border-radius: var(--border-radius); cursor: pointer; font-size: 1em; font-weight: 600;
+            transition: background-color 0.2s, transform 0.1s; flex: 1;
+        }
+        .btn:hover { background-color: var(--accent-hover); }
+        .btn:active { transform: scale(0.98); }
+        .btn-success { background-color: var(--success-color); }
+        .btn-success:hover { background-color: #059669; }
+        .btn-secondary { background-color: #4b5563; }
+        .btn-secondary:hover { background-color: #374151; }
+        .btn-danger { background-color: var(--error-color); }
+        .btn-danger:hover { background-color: #dc2626; }
+        .btn-warning { background-color: var(--warning-color); color: black; }
+        .btn-warning:hover { background-color: #d97706; }
+        .btn-small { padding: 6px 10px; font-size: 0.85em; flex: 0 0 auto; }
+        .btn-icon { width: auto; padding: 8px 12px; margin: 0; display: flex; align-items: center; justify-content: center; }
+
+        .download-options {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; 
+            padding: 15px; background: #252525; border-radius: 6px;
+        }
+        .download-options label { color: #ddd; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 0.9em;}
+
+        .filter-container { margin-bottom: 15px; position: relative; }
+        .filter-input { width: 100%; padding: 12px; background: #111; border: 1px solid #333; color: #fff; border-radius: 6px; box-sizing: border-box; }
+
+        .log-container {
+            background-color: #000; border-radius: var(--border-radius); padding: 15px;
+            font-family: 'Courier New', Courier, monospace; font-size: 0.85em; height: 220px;
+            overflow-y: auto; border: 1px solid #333;
+        }
+        .log-entry { margin-bottom: 4px; border-bottom: 1px solid #111; padding-bottom: 2px; word-break: break-word; }
+        .log-info { color: #aaa; }
+        .log-success { color: var(--success-color); }
+        .log-error { color: var(--error-color); }
+        .log-warn { color: var(--warning-color); }
+        
+        .progress-bar { height: 6px; background-color: #333; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+        .progress-fill { height: 100%; background-color: var(--success-color); width: 0%; transition: width 0.3s ease; }
+
+        .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 15px; }
+        .movie-card {
+            background-color: #2c2c2c; border-radius: 6px; overflow: hidden; transition: transform 0.2s;
+            position: relative; display: flex; flex-direction: column; border: 1px solid #333;
+        }
+        .movie-card:hover { transform: translateY(-5px); z-index: 10; border-color: #555; }
+        .movie-poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; background-color: #444; cursor: pointer; }
+        .movie-title { padding: 8px; font-size: 0.85em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #252525; font-weight: bold; }
+
+        .source-badge {
+            position: absolute; top: 5px; right: 5px; background: rgba(0,0,0,0.85); color: #fff;
+            font-size: 0.7em; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; font-weight: bold;
+            border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(2px); z-index: 2;
+        }
+        .source-badge.omdb { color: #ffd700; border-color: #ffd700; }
+        .source-badge.tmdb { color: #01b4e4; border-color: #01b4e4; }
+        .source-badge.local { color: var(--local-color); border-color: var(--local-color); }
+        .source-badge.missing { color: #ef4444; border-color: #ef4444; }
+        .source-badge.manual { color: #fff; border-color: #fff; }
+
+        .count-badge {
+            position: absolute; top: 5px; left: 5px; background: rgba(0,0,0,0.8); color: #ddd;
+            font-size: 0.7em; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.15); z-index: 2;
+        }
+
+        .card-actions { padding: 6px; background: #222; display: flex; flex-direction: column; gap: 5px; }
+        .card-btn-row { display: flex; gap: 5px; }
+        .card-btn-row .btn { padding: 5px 6px; font-size: 0.78em; }
+        .input-group { display: flex; gap: 5px; }
+        .input-group input { flex: 1; padding: 6px; font-size: 0.8em; }
+        .mini-results-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+            max-height: 150px; overflow-y: auto; margin-top: 5px;
+        }
+        .mini-result-item { cursor: pointer; border: 2px solid transparent; border-radius: 4px; overflow: hidden; }
+        .mini-result-item:hover { border-color: var(--accent-color); }
+        .mini-result-item img { width: 100%; height: 100%; object-fit: cover; display: block; aspect-ratio: 2/3; }
+
+        /* Modals */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9);
+            display: none; justify-content: center; align-items: center; z-index: 2000;
+        }
+        .modal-content {
+            background: var(--card-bg); padding: 20px; border-radius: 8px; width: 90%; max-width: 800px;
+            max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; position: relative;
+        }
+        .organize-info { background-color: #252525; padding: 15px; border-radius: 6px; border-left: 4px solid var(--accent-color); }
+        
+        .suggestion-box {
+            background-color: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning-color);
+            padding: 10px; border-radius: 6px; display: none; flex-direction: column; gap: 8px;
+        }
+        .suggestion-text { color: var(--warning-color); font-size: 0.9em; }
+
+        /* Lista de archivos dentro de la carpeta */
+        .folder-file-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
+        .folder-file-row {
+            display: flex; align-items: center; gap: 10px; background: #262626;
+            padding: 8px 10px; border-radius: 6px; border: 1px solid #333;
+        }
+        .folder-file-row input { flex: 1; padding: 6px 8px; font-size: 0.9em; }
+        .file-meta-tag { font-size: 0.78em; color: #aaa; white-space: nowrap; }
+
+        /* Galería de Imágenes */
+        .image-gallery-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px;
+            padding: 10px; background: #111; border-radius: 6px; max-height: 50vh; overflow-y: auto;
+        }
+        .gallery-item {
+            cursor: pointer; position: relative; border: 2px solid transparent; transition: 0.2s;
+        }
+        .gallery-item img { width: 100%; height: auto; display: block; border-radius: 4px; }
+        .gallery-item:hover { border-color: var(--accent-color); transform: scale(1.05); z-index: 2; }
+        
+        /* Full Screen Preview */
+        .fs-preview-container {
+            display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%;
+        }
+        .fs-image { max-height: 70vh; max-width: 100%; box-shadow: 0 0 20px rgba(0,0,0,0.5); margin-bottom: 20px; }
+
+        .toast-container { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 2500; }
+        .toast {
+            background-color: #333; color: white; padding: 12px 20px; border-radius: 4px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5); animation: slideIn 0.3s ease-out forwards;
+            max-width: 300px; border-left: 4px solid var(--accent-color);
+        }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+    </style>
+</head>
+<body>
+
+    <header>
+        <a href="./index.html" class="back-link">← Volver</a>
+        <h1>WebDAV Media Manager</h1>
+        <p style="color: #888; font-size: 0.9em;">v7.5 - Estructura por Carpetas</p>
+        <button id="settingsToggle" class="settings-toggle" title="Configurar APIs">⚙️</button>
+    </header>
+
+    <div class="container">
+        
+        <!-- Configuración -->
+        <section class="panel">
+            <h3 style="margin:0;">Configuración</h3>
+            
+            <div id="configPanelContent">
+                <div class="config-grid">
+                    <div class="form-group">
+                        <div class="input-header"><label for="useOmdb"><input type="checkbox" id="useOmdb" checked> Usar OMDB</label></div>
+                        <input type="text" id="omdbKey" placeholder="API Key (Recomendado para IMDB)">
+                    </div>
+                    <div class="form-group">
+                        <div class="input-header"><label for="useTmdb"><input type="checkbox" id="useTmdb" checked> Usar TMDB</label></div>
+                        <input type="text" id="tmdbKey" placeholder="API Key v3 o Token v4">
+                    </div>
+                    <div class="form-group">
+                        <div class="input-header"><label for="useFanart"><input type="checkbox" id="useFanart"> Usar Fanart.tv</label></div>
+                        <input type="text" id="fanartKey" placeholder="API Key">
+                    </div>
+                    <div class="form-group">
+                        <div class="input-header"><label for="useTvdb"><input type="checkbox" id="useTvdb"> Usar TheTVDB</label></div>
+                        <input type="text" id="tvdbKey" placeholder="API Key">
+                    </div>
+                </div>
+                
+                <div class="form-group" style="margin-top: 15px;">
+                    <label>Extensiones de vídeo/audio</label>
+                    <div id="extCheckboxes" style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <label><input type="checkbox" checked value=".mp4"> .mp4</label>
+                        <label><input type="checkbox" checked value=".mkv"> .mkv</label>
+                        <label><input type="checkbox" checked value=".avi"> .avi</label>
+                        <label><input type="checkbox" checked value=".mov"> .mov</label>
+                        <label><input type="checkbox" checked value=".webm"> .webm</label>
+                        <label><input type="checkbox" checked value=".m4v"> .m4v</label>
+                        <label><input type="checkbox" checked value=".ts"> .ts</label>
+                        <label><input type="checkbox" checked value=".wmv"> .wmv</label>
+                        <label><input type="checkbox" checked value=".mpg"> .mpg</label>
+                    </div>
+                </div>
+
+                <button id="saveConfigBtn" class="btn btn-success" style="margin-top: 15px;">💾 Guardar Configuración</button>
+            </div>
+
+            <div class="action-buttons">
+                <button id="syncBtn" class="btn">Sincronizar Todo</button>
+                <button id="organizeBtn" class="btn btn-secondary">Organizar Archivos</button>
+            </div>
+
+            <div class="download-options">
+                <label><input type="checkbox" id="doPoster" checked> Poster (.jpg)</label>
+                <label><input type="checkbox" id="doThumb" checked> Thumb/Fanart (.jpg)</label>
+                <label><input type="checkbox" id="doBanner" checked> Banner (.jpg)</label>
+                <label><input type="checkbox" id="doNfo" checked> Metadata (.nfo)</label>
+                <label><input type="checkbox" id="doOverwrite"> Sobrescribir portadas/NFO existentes</label>
+                <label><input type="checkbox" id="doRename"> Renombrar carpeta/archivo al título oficial</label>
+            </div>
+
+            <button id="stopBtn" class="btn" style="background-color: #ef4444; display: none; margin-top:10px;">Detener</button>
+        </section>
+
+        <!-- Estado -->
+        <section class="panel">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="margin:0;">Progreso</h3>
+                <span id="statusText">Listo</span>
+            </div>
+            <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+            <div id="logContainer" class="log-container">
+                <div class="log-entry log-info">Sistema listo.</div>
+            </div>
+        </section>
+
+        <!-- Resultados -->
+        <section class="panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h3 style="margin:0;">Biblioteca</h3>
+                <span id="libraryCount" style="color:#888; font-size:0.85em;">0 carpetas</span>
+            </div>
+            
+            <div class="filter-container">
+                <input type="text" id="filterInput" class="filter-input" placeholder="Filtrar por nombre...">
+            </div>
+
+            <div id="resultsGrid" class="results-grid"></div>
+        </section>
+    </div>
+
+    <div id="toastContainer" class="toast-container"></div>
+
+    <!-- Modal Ver / Renombrar Carpeta y Archivos -->
+    <div id="folderFilesModal" class="modal-overlay">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 style="margin:0;">Contenido de la carpeta</h3>
+                <button class="btn btn-small btn-icon btn-secondary" onclick="document.getElementById('folderFilesModal').style.display='none'">✕</button>
+            </div>
+
+            <div class="form-group" style="margin-bottom:0;">
+                <label style="font-size:0.85em; color:#aaa; margin-bottom:5px;">Renombrar carpeta:</label>
+                <div class="input-group">
+                    <input type="text" id="renameFolderInput" placeholder="Nombre de la carpeta...">
+                    <button id="renameFolderBtn" class="btn btn-small btn-success">Renombrar</button>
+                </div>
+            </div>
+
+            <div style="font-size:0.9em; color:#ccc; font-weight:600;">Archivos dentro:</div>
+            <div id="folderFilesList" class="folder-file-list"></div>
+
+            <div class="action-buttons" style="margin-top:5px;">
+                <button class="btn btn-secondary" onclick="document.getElementById('folderFilesModal').style.display='none'">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Organizar -->
+    <div id="organizeModal" class="modal-overlay">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between;">
+                <h3>Organizar (<span id="orgIndex">0</span>/<span id="orgTotal">0</span>)</h3>
+                <button class="btn btn-small btn-icon" style="background:transparent; width:auto;" onclick="Organization.cancel()">✕</button>
+            </div>
+            
+            <div class="organize-info">
+                <div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">Archivo actual en raíz:</div>
+                <div id="orgFilename" style="color:white; font-family:monospace; word-break: break-all;">file.mp4</div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Nombre de Carpeta destino:</label>
+                <input type="text" id="orgFolderInput" placeholder="Nombre carpeta...">
+            </div>
+
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Nombre del archivo destino (opcional renombrar):</label>
+                <input type="text" id="orgFileInput" placeholder="archivo.mp4">
+            </div>
+
+            <!-- Alerta de similitud -->
+            <div id="orgSuggestion" class="suggestion-box">
+                <div class="suggestion-text">⚠️ Se encontró una carpeta similar:</div>
+                <div style="display:flex; gap:10px; align-items:center;">
+                    <strong id="similarName" style="flex:1; color:white;">NombreSimilar</strong>
+                    <button class="btn btn-small btn-warning" onclick="Organization.useSuggestion()">Usar esta</button>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button class="btn btn-secondary" onclick="Organization.skip()">Saltar</button>
+                <button class="btn" onclick="Organization.confirm()">Mover</button>
+                <button id="orgDeleteBtn" class="btn btn-danger" style="display:none;" onclick="Organization.deleteCurrent()">🗑️ Borrar Archivo</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Selector de Portadas -->
+    <div id="coverSelectorModal" class="modal-overlay" style="z-index: 2010;">
+        <div class="modal-content">
+            <h3>Seleccionar Portada</h3>
+            <p style="color:#aaa; font-size:0.9em;">Se han encontrado las siguientes imágenes en TMDB y Fanart.tv:</p>
+            <div id="galleryGrid" class="image-gallery-grid"></div>
+            <button class="btn btn-secondary" onclick="document.getElementById('coverSelectorModal').style.display='none'">Cancelar</button>
+        </div>
+    </div>
+
+    <!-- Modal Vista Previa Completa -->
+    <div id="fullScreenModal" class="modal-overlay" style="z-index: 2020;">
+        <div class="modal-content" style="background:rgba(0,0,0,0.95); width:100%; height:100%; max-width:none; max-height:none; border-radius:0;">
+            <div class="fs-preview-container">
+                <img id="fsImage" class="fs-image" src="">
+                <div style="display:flex; gap:20px;">
+                    <button class="btn btn-secondary" onclick="document.getElementById('fullScreenModal').style.display='none'">Cancelar</button>
+                    <button id="fsDownloadBtn" class="btn btn-success">⬇️ Descargar y Aplicar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const PROXY_URL = 'http://192.168.1.33:94/raw?url=';
+        const CONFIG_FILE = 'wdposter.json';
+        const LIBRARY_FILE = 'wdlibrary.json';
+        const COVER_CANDIDATES = ['poster.jpg', 'cover.jpg', 'folder.jpg', 'cover.png'];
+        const NO_POSTER_IMG = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzIyMiI+PHBhdGggZD0iTTEwIDRINFYyaDZoNHYyaDEwdjE4SDRWNGg2eiIvPjwvc3ZnPg==";
+
+        function getXmlElements(parent, localName) {
+            let nodes = [];
+            try {
+                nodes = Array.from(parent.getElementsByTagNameNS("*", localName));
+            } catch (e) {}
+            if (nodes.length === 0) nodes = Array.from(parent.getElementsByTagName(localName));
+            if (nodes.length === 0) nodes = Array.from(parent.getElementsByTagName("D:" + localName));
+            if (nodes.length === 0) nodes = Array.from(parent.getElementsByTagName("d:" + localName));
+            return nodes;
+        }
+
+        function safeDecode(str) {
+            try { return decodeURIComponent(str); } catch { return str; }
+        }
+
+        function escapeXml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&apos;');
+        }
+
+        function sanitizeFileName(name) {
+            return String(name || '')
+                .replace(/[:/\\?*"<>|]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function cleanMediaTitle(rawName) {
+            const cleaned = String(rawName || '')
+                .replace(/\./g, " ")
+                .replace(/_/g, " ")
+                .replace(/\b(1080p|720p|2160p|4k|bluray|bdrip|webrip|web-dl|x264|x265|hevc|h264|spanish|castellano|latino|dual|sub|vose)\b/gi, "")
+                .replace(/\[.*?\]/g, "")
+                .replace(/\(.*?\)/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            return cleaned || rawName;
+        }
+
+        function buildQueryVariants(title) {
+            const variants = [];
+            const add = (q) => {
+                const t = (q || '').trim();
+                if (t && !variants.includes(t)) variants.push(t);
+            };
+            add(title);
+            if (title.includes(':')) add(title.split(':')[0]);
+            if (title.includes(' - ')) add(title.split(' - ')[0]);
+            const words = title.split(/\s+/);
+            if (words.length >= 4 && words[0].length >= 4) {
+                add(words.slice(0, 2).join(' '));
+                add(words[0]);
+            }
+            return variants;
+        }
+
+        function formatFileSize(bytes) {
+            if (!bytes) return '';
+            const giga = 1073741824, mega = 1048576, kilo = 1024;
+            if (bytes >= giga) return `${(bytes / giga).toFixed(2)} GB`;
+            if (bytes >= mega) return `${(bytes / mega).toFixed(2)} MB`;
+            if (bytes >= kilo) return `${(bytes / kilo).toFixed(1)} KB`;
+            return `${bytes} B`;
+        }
+
+        function getSelectedExtensions() {
+            return Array.from(document.querySelectorAll('#extCheckboxes input[type="checkbox"]:checked'))
+                .map(c => c.value.toLowerCase());
+        }
+
+        async function fetchImageBlob(imageUrl) {
+            if (imageUrl.includes('image.tmdb.org')) {
+                try {
+                    const direct = await fetch(imageUrl);
+                    if (direct.ok) {
+                        const blob = await direct.blob();
+                        if (blob.size > 0 && blob.type.startsWith('image/')) return blob;
+                    }
+                } catch (e) {}
+            }
+            try {
+                const proxied = await fetch(PROXY_URL + encodeURIComponent(imageUrl));
+                if (proxied.ok) {
+                    const blob = await proxied.blob();
+                    if (blob.size > 0 && !blob.type.includes('text/html')) return blob;
+                }
+            } catch (e) {}
+            const direct = await fetch(imageUrl);
+            if (!direct.ok) throw new Error(`HTTP ${direct.status} descargando imagen`);
+            const blob = await direct.blob();
+            if (!blob.size || blob.type.includes('text/html')) throw new Error('La respuesta no es una imagen válida');
+            return blob;
+        }
+
+        async function tmdbFetch(pathWithQuery, key) {
+            const isBearer = key.length > 40 || key.startsWith('eyJ');
+            const sep = pathWithQuery.includes('?') ? '&' : '?';
+            const url = isBearer
+                ? `https://api.themoviedb.org/3${pathWithQuery}`
+                : `https://api.themoviedb.org/3${pathWithQuery}${sep}api_key=${encodeURIComponent(key)}`;
+            const headers = isBearer ? { 'Authorization': `Bearer ${key}`, 'Accept': 'application/json' } : {};
+            const res = await fetch(url, { headers });
+            if (!res.ok) {
+                let msg = `HTTP ${res.status}`;
+                try {
+                    const errJson = await res.json();
+                    if (errJson.status_message) msg += `: ${errJson.status_message}`;
+                } catch (e) {}
+                throw new Error(msg);
+            }
+            return await res.json();
+        }
+
+        // --- WebDAV Core ---
+        class WebDAVClient {
+            constructor() {
+                this.baseUrl = new URL('./', window.location.href).href;
+            }
+            async request(method, url, headers = {}, body = null) {
+                const finalHeaders = { ...headers };
+                if (body && !finalHeaders['Content-Type']) {
+                    finalHeaders['Content-Type'] = 'application/xml; charset=utf-8';
+                }
+                const res = await fetch(url, { method, headers: finalHeaders, body });
+                if (!res.ok && res.status !== 207 && res.status !== 405 && res.status !== 404) {
+                    throw new Error(`${method} Error: ${res.status}`);
+                }
+                return res;
+            }
+            async propfind(url) {
+                const targetUrl = url.endsWith('/') ? url : url + '/';
+                const res = await this.request('PROPFIND', targetUrl, { 'Depth': '1' });
+                if (!res.ok && res.status !== 207) {
+                    throw new Error(`PROPFIND Error: ${res.status}`);
+                }
+                return this.parseXML(await res.text(), targetUrl);
+            }
+            async put(url, data, type = 'application/octet-stream') {
+                const res = await this.request('PUT', url, { 'Content-Type': type }, data);
+                if (!res.ok) throw new Error(`PUT Error: ${res.status}`);
+            }
+            async mkcol(url) { await this.request('MKCOL', url); }
+            async move(src, dst) { 
+                const res = await this.request('MOVE', src, { 'Destination': dst, 'Overwrite': 'F' });
+                if (!res.ok) throw new Error(`MOVE Error: ${res.status}`);
+            }
+            async delete(url) {
+                const res = await this.request('DELETE', url);
+                if (!res.ok) throw new Error(`DELETE Error: ${res.status}`);
+            }
+            async get(url) {
+                try { const res = await fetch(url); return res.ok ? await res.text() : null; } catch { return null; }
+            }
+            
+            parseXML(xmlText, requestUrl) {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(xmlText, "text/xml");
+                const responses = getXmlElements(doc, "response");
+                const basePathname = new URL(requestUrl, window.location.href).pathname.replace(/\/$/, '');
+
+                return responses.map(resp => {
+                    const hrefElem = getXmlElements(resp, "href")[0];
+                    if (!hrefElem) return null;
+
+                    const rawHref = hrefElem.textContent.trim();
+                    const fullUrl = new URL(rawHref, requestUrl).href;
+                    const itemPathname = new URL(fullUrl).pathname.replace(/\/$/, '');
+
+                    if (itemPathname === basePathname) return null;
+
+                    const isCol = rawHref.endsWith('/') || getXmlElements(resp, "collection").length > 0;
+                    const normalizedUrl = isCol ? (fullUrl.endsWith('/') ? fullUrl : fullUrl + '/') : fullUrl;
+
+                    const parts = itemPathname.split('/').filter(Boolean);
+                    const name = parts.length > 0 ? safeDecode(parts[parts.length - 1]) : "";
+                    if (!name || name.startsWith('.') || name === '@eaDir') return null;
+
+                    const lenNode = getXmlElements(resp, "getcontentlength")[0];
+                    const size = lenNode ? parseInt(lenNode.textContent, 10) : null;
+
+                    const dotIdx = name.lastIndexOf('.');
+                    const ext = (!isCol && dotIdx > 0) ? name.slice(dotIdx).toLowerCase() : '';
+
+                    return { href: rawHref, url: normalizedUrl, isCollection: isCol, name, ext, size };
+                }).filter(Boolean);
+            }
+        }
+
+        const webdav = new WebDAVClient();
+
+        function makeCardId(item) {
+            const raw = item.folderPath;
+            let hash = 0;
+            for (let i = 0; i < raw.length; i++) {
+                hash = ((hash << 5) - hash) + raw.charCodeAt(i);
+                hash |= 0;
+            }
+            return `card-${Math.abs(hash)}-${item.name.replace(/[^a-z0-9]/gi, '').slice(0, 14)}`;
+        }
+
+        const UI = {
+            log: (msg, type='info') => {
+                const div = document.createElement('div');
+                div.className = `log-entry log-${type}`;
+                div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+                document.getElementById('logContainer').append(div);
+                document.getElementById('logContainer').scrollTop = 99999;
+            },
+            toast: (msg, type='info') => {
+                const t = document.createElement('div'); t.className=`toast ${type}`; t.textContent=msg;
+                document.getElementById('toastContainer').append(t); setTimeout(()=>t.remove(),3000);
+            },
+            updateCount: () => {
+                const total = document.querySelectorAll('.movie-card').length;
+                document.getElementById('libraryCount').textContent = `${total} carpetas`;
+            },
+            card: (folderItem, poster, source) => {
+                const id = makeCardId(folderItem);
+                const encodedItem = encodeURIComponent(JSON.stringify(folderItem));
+                const displayName = folderItem.name || folderItem.searchTitle;
+                const countText = folderItem.fileCount !== undefined ? `${folderItem.fileCount} arch.` : '';
+                let html = `<div class="movie-card" id="${id}">`;
+                
+                if (poster) {
+                    const badge = source.toLowerCase();
+                    html += `<img src="${poster}" class="movie-poster" loading="lazy" onclick="FolderModal.open('${encodedItem}')" title="Click para ver archivos / renombrar">
+                             ${countText ? `<span class="count-badge">${countText}</span>` : ''}
+                             <span class="source-badge ${badge}">${source}</span>
+                             <div class="movie-title" title="${escapeXml(displayName)}">${escapeXml(displayName)}</div>
+                             <div class="card-actions">
+                                <div class="card-btn-row">
+                                    <button class="btn btn-secondary" onclick="FolderModal.open('${encodedItem}')">📁 Archivos</button>
+                                    <button class="btn btn-secondary" onclick="Inline.toggle('${id}')">🔍 Buscar</button>
+                                </div>
+                                <div id="search-${id}" style="display:none;">
+                                    <div class="input-group">
+                                        <input type="text" value="${escapeXml(folderItem.searchTitle || displayName)}" id="input-${id}">
+                                        <button class="btn btn-icon btn-small" onclick="Inline.search('${id}', '${encodedItem}')">🔍</button>
+                                    </div>
+                                    <div id="res-${id}" class="mini-results-grid"></div>
+                                </div>
+                             </div>`;
+                } else {
+                    html += `<img src="${NO_POSTER_IMG}" class="movie-poster" style="opacity:0.45" onclick="FolderModal.open('${encodedItem}')" title="Click para ver archivos / renombrar">
+                             ${countText ? `<span class="count-badge">${countText}</span>` : ''}
+                             <span class="source-badge missing">Falta</span>
+                             <div class="movie-title" title="${escapeXml(displayName)}">${escapeXml(displayName)}</div>
+                             <div class="card-actions">
+                                <div class="card-btn-row">
+                                    <button class="btn btn-secondary" onclick="FolderModal.open('${encodedItem}')">📁 Archivos</button>
+                                    <button class="btn btn-secondary" onclick="Inline.toggle('${id}')">🔍 Buscar</button>
+                                </div>
+                                <div id="search-${id}" style="display:block;">
+                                    <div class="input-group">
+                                        <input type="text" value="${escapeXml(folderItem.searchTitle || displayName)}" id="input-${id}">
+                                        <button class="btn btn-icon btn-small" onclick="Inline.search('${id}', '${encodedItem}')">🔍</button>
+                                    </div>
+                                    <div id="res-${id}" class="mini-results-grid"></div>
+                                </div>
+                             </div>`;
+                }
+                html += `</div>`;
+                const existing = document.getElementById(id);
+                if (existing) existing.outerHTML = html;
+                else document.getElementById('resultsGrid').insertAdjacentHTML('afterbegin', html);
+                UI.updateCount();
+                Filter.apply();
+            }
+        };
+
+        const Utils = {
+            removeAccents: (str) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(),
+            levenshtein: (a, b) => {
+                const matrix = [];
+                for (let i = 0; i <= b.length; i++) matrix[i] = [i];
+                for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+                for (let i = 1; i <= b.length; i++) {
+                    for (let j = 1; j <= a.length; j++) {
+                        if (b.charAt(i - 1) == a.charAt(j - 1)) matrix[i][j] = matrix[i - 1][j - 1];
+                        else matrix[i][j] = Math.min(matrix[i - 1][j - 1] + 1, Math.min(matrix[i][j - 1] + 1, matrix[i - 1][j] + 1));
+                    }
+                }
+                return matrix[b.length][a.length];
+            },
+            getSimilarity: (s1, s2) => {
+                const longer = s1.length > s2.length ? s1 : s2;
+                const shorter = s1.length > s2.length ? s2 : s1;
+                if (longer.length === 0) return 1.0;
+                return (longer.length - Utils.levenshtein(longer, shorter)) / longer.length;
+            }
+        };
+
+        const Config = {
+            save: async () => {
+                const data = {
+                    omdb: { use: document.getElementById('useOmdb').checked, key: document.getElementById('omdbKey').value },
+                    tmdb: { use: document.getElementById('useTmdb').checked, key: document.getElementById('tmdbKey').value },
+                    fanart: { use: document.getElementById('useFanart').checked, key: document.getElementById('fanartKey').value },
+                    tvdb: { use: document.getElementById('useTvdb').checked, key: document.getElementById('tvdbKey').value },
+                    extensions: getSelectedExtensions(),
+                    options: {
+                        poster: document.getElementById('doPoster').checked,
+                        thumb: document.getElementById('doThumb').checked,
+                        banner: document.getElementById('doBanner').checked,
+                        nfo: document.getElementById('doNfo').checked,
+                        overwrite: document.getElementById('doOverwrite').checked,
+                        rename: document.getElementById('doRename').checked
+                    }
+                };
+                try {
+                    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                    await webdav.put(new URL(CONFIG_FILE, webdav.baseUrl).href, blob, 'application/json');
+                    UI.toast("Configuración guardada", "success");
+                } catch(e) { UI.toast("Error guardando config", "error"); }
+            },
+            load: async () => {
+                const url = new URL(CONFIG_FILE, webdav.baseUrl).href + '?t=' + Date.now();
+                const txt = await webdav.get(url);
+                if (!txt) { UI.log("No se encontró configuración previa.", 'info'); return; }
+                try {
+                    const d = JSON.parse(txt);
+                    if (d.omdb) { document.getElementById('useOmdb').checked = d.omdb.use; document.getElementById('omdbKey').value = d.omdb.key || ''; }
+                    if (d.tmdb) { document.getElementById('useTmdb').checked = d.tmdb.use; document.getElementById('tmdbKey').value = d.tmdb.key || ''; }
+                    if (d.fanart) { document.getElementById('useFanart').checked = d.fanart.use; document.getElementById('fanartKey').value = d.fanart.key || ''; }
+                    if (d.tvdb) { document.getElementById('useTvdb').checked = d.tvdb.use; document.getElementById('tvdbKey').value = d.tvdb.key || ''; }
+                    if (Array.isArray(d.extensions)) {
+                        document.querySelectorAll('#extCheckboxes input[type="checkbox"]').forEach(cb => {
+                            cb.checked = d.extensions.includes(cb.value.toLowerCase());
+                        });
+                    }
+                    if (d.options) {
+                        document.getElementById('doPoster').checked = d.options.poster;
+                        document.getElementById('doThumb').checked = d.options.thumb !== undefined ? d.options.thumb : true;
+                        document.getElementById('doBanner').checked = d.options.banner !== undefined ? d.options.banner : true;
+                        document.getElementById('doNfo').checked = d.options.nfo;
+                        document.getElementById('doOverwrite').checked = Boolean(d.options.overwrite);
+                        document.getElementById('doRename').checked = Boolean(d.options.rename);
+                    }
+                    UI.log("Configuración cargada desde la raíz.", 'success');
+                } catch(e) { console.warn("Error JSON config", e); }
+            },
+            getEnabledKeys: () => {
+                return {
+                    omdb: document.getElementById('useOmdb').checked ? document.getElementById('omdbKey').value.trim() : null,
+                    tmdb: document.getElementById('useTmdb').checked ? document.getElementById('tmdbKey').value.trim() : null,
+                    fanart: document.getElementById('useFanart').checked ? document.getElementById('fanartKey').value.trim() : null
+                };
+            }
+        };
+
+        const LibraryCache = {
+            items: [],
+            upsert: (folderItem, poster, source) => {
+                const cleanPoster = poster ? poster.split('?')[0] : null;
+                const entry = { folderItem, poster: cleanPoster, source, updatedAt: new Date().toISOString() };
+                const idx = LibraryCache.items.findIndex(i => i.folderItem?.folderPath === folderItem.folderPath);
+                if (idx >= 0) LibraryCache.items[idx] = entry;
+                else LibraryCache.items.push(entry);
+            },
+            remove: (folderPath) => {
+                LibraryCache.items = LibraryCache.items.filter(i => i.folderItem?.folderPath !== folderPath);
+            },
+            save: async () => {
+                try {
+                    const target = new URL(LIBRARY_FILE, webdav.baseUrl).href;
+                    const blob = new Blob([JSON.stringify(LibraryCache.items, null, 2)], { type: 'application/json' });
+                    await webdav.put(target, blob, 'application/json');
+                    UI.log(`Biblioteca guardada en ${LIBRARY_FILE} (${LibraryCache.items.length} carpetas).`, 'success');
+                } catch (e) {
+                    UI.log(`No se pudo guardar ${LIBRARY_FILE}: ${e.message}`, 'warn');
+                }
+            },
+            load: async () => {
+                const url = new URL(LIBRARY_FILE, webdav.baseUrl).href + '?t=' + Date.now();
+                const txt = await webdav.get(url);
+                if (!txt) return;
+                try {
+                    const list = JSON.parse(txt);
+                    if (!Array.isArray(list)) return;
+                    LibraryCache.items = list.filter(i => i?.folderItem?.folderPath);
+                    document.getElementById('resultsGrid').innerHTML = '';
+                    LibraryCache.items.forEach(item => {
+                        const posterUrl = item.poster ? `${item.poster}?t=${Date.now()}` : null;
+                        UI.card(item.folderItem, posterUrl, item.source || 'LOCAL');
+                    });
+                    if (LibraryCache.items.length > 0) {
+                        UI.log(`Cargadas ${LibraryCache.items.length} carpetas desde ${LIBRARY_FILE}.`, 'info');
+                    }
+                } catch (e) {
+                    console.warn("Error leyendo biblioteca cacheada:", e);
+                }
+            }
+        };
+
+        const API = {
+            async search(title) {
+                const k = Config.getEnabledKeys();
+                const errors = [];
+                const queries = buildQueryVariants(title);
+
+                if (!k.tmdb && !k.omdb) {
+                    return { meta: null, errors: ['No hay API Key de TMDB ni OMDB configurada (abre ⚙️).'] };
+                }
+
+                if (k.tmdb) {
+                    for (const q of queries) {
+                        try {
+                            const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(q)}&language=es-ES`, k.tmdb);
+                            const match = (data.results || []).find(r => r.media_type === 'movie' || r.media_type === 'tv');
+                            if (match) {
+                                const isTv = match.media_type === 'tv';
+                                const details = isTv
+                                    ? await tmdbFetch(`/tv/${match.id}?language=es-ES&append_to_response=credits,external_ids,images&include_image_language=es,en,null`, k.tmdb)
+                                    : await tmdbFetch(`/movie/${match.id}?language=es-ES&append_to_response=credits,release_dates,images&include_image_language=es,en,null`, k.tmdb);
+
+                                const relDate = isTv ? details.first_air_date : details.release_date;
+                                const meta = {
+                                    title: isTv ? details.name : details.title,
+                                    originalTitle: isTv ? details.original_name : details.original_title,
+                                    year: relDate ? relDate.split('-')[0] : '',
+                                    date: relDate || '',
+                                    plot: details.overview || '',
+                                    tagline: details.tagline || '',
+                                    rating: details.vote_average || '',
+                                    votes: details.vote_count || '',
+                                    poster: details.poster_path ? `https://image.tmdb.org/t/p/w500${details.poster_path}` : null,
+                                    thumb: details.backdrop_path ? `https://image.tmdb.org/t/p/w780${details.backdrop_path}` : null,
+                                    backdrop: details.backdrop_path ? `https://image.tmdb.org/t/p/original${details.backdrop_path}` : null,
+                                    tmdbId: details.id,
+                                    imdbId: isTv ? (details.external_ids?.imdb_id || '') : (details.imdb_id || ''),
+                                    runtime: isTv ? (details.episode_run_time?.[0] || '') : (details.runtime || ''),
+                                    genres: details.genres || [],
+                                    studios: details.production_companies || [],
+                                    cast: details.credits?.cast ? details.credits.cast.slice(0, 15) : [],
+                                    crew: details.credits?.crew || [],
+                                    source: 'TMDB',
+                                    banner: null
+                                };
+
+                                if (k.fanart && meta.tmdbId) {
+                                    try {
+                                        const fEndpoint = isTv ? `tv/${meta.tmdbId}` : `movies/${meta.tmdbId}`;
+                                        const fRes = await fetch(`https://webservice.fanart.tv/v3/${fEndpoint}?api_key=${encodeURIComponent(k.fanart)}`);
+                                        if (fRes.ok) {
+                                            const fData = await fRes.json();
+                                            if (fData.moviebanner?.length) meta.banner = fData.moviebanner[0].url;
+                                            else if (fData.tvbanner?.length) meta.banner = fData.tvbanner[0].url;
+                                            if (!meta.poster && fData.movieposter?.length) meta.poster = fData.movieposter[0].url;
+                                        }
+                                    } catch (e) {}
+                                }
+                                return { meta, errors };
+                            }
+                        } catch (e) {
+                            errors.push(`TMDB: ${e.message}`);
+                            break;
+                        }
+                    }
+                    if (!errors.some(err => err.startsWith('TMDB:'))) {
+                        errors.push('TMDB: sin resultados');
+                    }
+                }
+
+                if (k.omdb) {
+                    for (const q of queries) {
+                        try {
+                            const res = await fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(q)}&apikey=${encodeURIComponent(k.omdb)}`);
+                            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                            const data = await res.json();
+                            if (data && data.Response === 'True') {
+                                return {
+                                    meta: {
+                                        title: data.Title,
+                                        originalTitle: data.Title,
+                                        year: data.Year ? String(data.Year).slice(0, 4) : '',
+                                        date: data.Released && data.Released !== 'N/A' ? data.Released : '',
+                                        plot: data.Plot && data.Plot !== 'N/A' ? data.Plot : '',
+                                        tagline: '',
+                                        rating: data.imdbRating && data.imdbRating !== 'N/A' ? data.imdbRating : '',
+                                        votes: data.imdbVotes || '',
+                                        poster: data.Poster && data.Poster !== 'N/A' ? data.Poster : null,
+                                        thumb: null,
+                                        backdrop: null,
+                                        tmdbId: '',
+                                        imdbId: data.imdbID || '',
+                                        runtime: data.Runtime || '',
+                                        genres: [],
+                                        studios: [],
+                                        cast: [],
+                                        crew: [],
+                                        source: 'OMDB',
+                                        banner: null
+                                    },
+                                    errors
+                                };
+                            } else if (data?.Error && data.Error !== 'Movie not found!') {
+                                errors.push(`OMDB: ${data.Error}`);
+                                break;
+                            }
+                        } catch (e) {
+                            errors.push(`OMDB: ${e.message}`);
+                            break;
+                        }
+                    }
+                    if (!errors.some(err => err.startsWith('OMDB:'))) {
+                        errors.push('OMDB: sin resultados');
+                    }
+                }
+
+                return { meta: null, errors };
+            },
+            
+            async getImages(tmdbId) {
+                const k = Config.getEnabledKeys();
+                let images = [];
+                
+                if (k.tmdb && tmdbId) {
+                    try {
+                        const data = await tmdbFetch(`/movie/${tmdbId}/images?include_image_language=es,en,null`, k.tmdb);
+                        if (data.posters) {
+                            images = images.concat(data.posters.map(p => ({
+                                url: `https://image.tmdb.org/t/p/original${p.file_path}`,
+                                thumb: `https://image.tmdb.org/t/p/w200${p.file_path}`,
+                                source: 'TMDB'
+                            })));
+                        }
+                    } catch(e) {}
+                }
+
+                if (k.fanart && tmdbId) {
+                    try {
+                        const res = await fetch(`https://webservice.fanart.tv/v3/movies/${tmdbId}?api_key=${encodeURIComponent(k.fanart)}`);
+                        const data = await res.json();
+                        if (data.movieposter) {
+                            images = images.concat(data.movieposter.map(p => ({
+                                url: p.url,
+                                thumb: p.url.replace('/fanart/', '/preview/'),
+                                source: 'Fanart'
+                            })));
+                        }
+                    } catch(e) {}
+                }
+                return images;
+            }
+        };
+
+        const Sync = {
+            running: false,
+            start: async () => {
+                await Config.save();
+                const keys = Config.getEnabledKeys();
+                if (!keys.tmdb && !keys.omdb) {
+                    UI.log("⚠️ No tienes API Key configurada en TMDB ni OMDB. Abre ⚙️ para configurarla.", "error");
+                    UI.toast("Falta API Key (abre ⚙️)", "error");
+                }
+
+                Sync.running = true;
+                document.getElementById('syncBtn').style.display = 'none';
+                document.getElementById('stopBtn').style.display = 'block';
+                document.getElementById('resultsGrid').innerHTML = '';
+                document.getElementById('progressFill').style.width = '0%';
+                document.getElementById('statusText').innerText = 'Escaneando...';
+                LibraryCache.items = [];
+                
+                const opts = {
+                    poster: document.getElementById('doPoster').checked,
+                    thumb: document.getElementById('doThumb').checked,
+                    banner: document.getElementById('doBanner').checked,
+                    nfo: document.getElementById('doNfo').checked,
+                    overwrite: document.getElementById('doOverwrite').checked,
+                    rename: document.getElementById('doRename').checked
+                };
+
+                try {
+                    const exts = getSelectedExtensions();
+                    const rootEntries = await webdav.propfind(webdav.baseUrl);
+                    const folders = rootEntries
+                        .filter(i => i.isCollection)
+                        .map(i => ({
+                            name: i.name,
+                            searchTitle: cleanMediaTitle(i.name),
+                            folderPath: i.url
+                        }));
+
+                    const looseMedia = rootEntries.filter(i => !i.isCollection && exts.includes(i.ext));
+                    if (looseMedia.length > 0) {
+                        UI.log(`Detectados ${looseMedia.length} archivos sueltos en la raíz. Usa "Organizar Archivos" para moverlos a carpetas.`, 'warn');
+                    }
+
+                    UI.log(`Analizando ${folders.length} carpetas...`, 'info');
+                    
+                    let done = 0;
+                    for (const folder of folders) {
+                        if (!Sync.running) break;
+                        await Sync.processFolder(folder, opts, exts);
+                        done++;
+                        document.getElementById('progressFill').style.width = `${(done / folders.length) * 100}%`;
+                        document.getElementById('statusText').innerText = `${done}/${folders.length}`;
+                    }
+
+                    if (folders.length === 0) {
+                        document.getElementById('statusText').innerText = '0 carpetas';
+                    }
+
+                    await LibraryCache.save();
+                } catch(e) {
+                    UI.log(e.message, 'error');
+                    document.getElementById('statusText').innerText = 'Error';
+                }
+                
+                Sync.running = false;
+                document.getElementById('syncBtn').style.display = 'block';
+                document.getElementById('stopBtn').style.display = 'none';
+            },
+            processFolder: async (folderItem, opts, exts) => {
+                let entries = [];
+                try {
+                    entries = await webdav.propfind(folderItem.folderPath);
+                } catch (e) {
+                    UI.log(`Error leyendo carpeta ${folderItem.name}: ${e.message}`, 'error');
+                    UI.card(folderItem, null, 'MISSING');
+                    LibraryCache.upsert(folderItem, null, 'MISSING');
+                    return;
+                }
+
+                const mediaFiles = entries.filter(e => !e.isCollection && (exts.length === 0 || exts.includes(e.ext)));
+                folderItem.fileCount = mediaFiles.length;
+
+                const byLowerName = new Map(entries.filter(e => !e.isCollection).map(e => [e.name.toLowerCase(), e]));
+
+                let existingCoverEntry = null;
+                for (const coverName of COVER_CANDIDATES) {
+                    const hit = byLowerName.get(coverName);
+                    if (hit) {
+                        existingCoverEntry = hit;
+                        break;
+                    }
+                }
+
+                let existingCoverUrl = existingCoverEntry ? existingCoverEntry.url : null;
+                const hasPoster = Boolean(existingCoverUrl);
+                const hasThumb = byLowerName.has('thumb.jpg');
+                const hasBanner = byLowerName.has('banner.jpg');
+                const hasNfo = entries.some(e => !e.isCollection && e.ext === '.nfo');
+
+                const needPoster = opts.poster && (opts.overwrite || !hasPoster);
+                const needThumb = opts.thumb && (opts.overwrite || !hasThumb);
+                const needBanner = opts.banner && (opts.overwrite || !hasBanner);
+                const needNfo = opts.nfo && (opts.overwrite || !hasNfo);
+
+                if (!needPoster && !needThumb && !needBanner && !needNfo && !opts.rename) {
+                    const localPosterUrl = existingCoverUrl ? `${existingCoverUrl}?t=${Date.now()}` : null;
+                    UI.log(`[LOCAL] ${folderItem.name} (${folderItem.fileCount} arch.)`, 'info');
+                    UI.card(folderItem, localPosterUrl, hasPoster ? 'LOCAL' : 'MISSING');
+                    LibraryCache.upsert(folderItem, existingCoverUrl, hasPoster ? 'LOCAL' : 'MISSING');
+                    return;
+                }
+
+                const { meta, errors } = await API.search(folderItem.searchTitle);
+                if (!meta) {
+                    const detail = errors.length ? ` (${errors.join(' | ')})` : '';
+                    UI.log(`Sin resultados: ${folderItem.name}${detail}`, 'warn');
+                    const localPosterFallback = existingCoverUrl ? `${existingCoverUrl}?t=${Date.now()}` : null;
+                    const srcBadge = hasPoster ? 'LOCAL' : 'MISSING';
+                    UI.card(folderItem, localPosterFallback, srcBadge);
+                    LibraryCache.upsert(folderItem, existingCoverUrl, srcBadge);
+                    return;
+                }
+
+                // Renombrar carpeta y archivo único si está activado y el título oficial es distinto
+                if (opts.rename && meta.title) {
+                    const officialName = sanitizeFileName(meta.title);
+                    if (officialName && officialName !== folderItem.name) {
+                        const newFolderPath = new URL(encodeURIComponent(officialName) + '/', webdav.baseUrl).href;
+                        try {
+                            await webdav.move(folderItem.folderPath, newFolderPath);
+                            UI.log(`[RENOMBRADO] Carpeta: "${folderItem.name}" -> "${officialName}"`, 'success');
+                            folderItem.name = officialName;
+                            folderItem.searchTitle = officialName;
+                            folderItem.folderPath = newFolderPath;
+                            if (existingCoverEntry) {
+                                existingCoverUrl = new URL(encodeURIComponent(existingCoverEntry.name), newFolderPath).href;
+                            }
+                            if (mediaFiles.length === 1) {
+                                mediaFiles[0].url = new URL(encodeURIComponent(mediaFiles[0].name), newFolderPath).href;
+                            }
+                        } catch (err) {
+                            UI.log(`[RENOMBRAR] No se pudo renombrar carpeta "${folderItem.name}": ${err.message}`, 'warn');
+                        }
+                    }
+
+                    if (officialName && mediaFiles.length === 1) {
+                        const mf = mediaFiles[0];
+                        const desiredFileName = `${officialName}${mf.ext}`;
+                        if (mf.name !== desiredFileName) {
+                            try {
+                                const dstFileUrl = new URL(encodeURIComponent(desiredFileName), folderItem.folderPath).href;
+                                await webdav.move(mf.url, dstFileUrl);
+                                UI.log(`[RENOMBRADO] Archivo: "${mf.name}" -> "${desiredFileName}"`, 'success');
+                            } catch (err) {
+                                UI.log(`[RENOMBRAR] No se pudo renombrar archivo "${mf.name}": ${err.message}`, 'warn');
+                            }
+                        }
+                    }
+                }
+
+                const posterPath = new URL('poster.jpg', folderItem.folderPath).href;
+                const thumbPath = new URL('thumb.jpg', folderItem.folderPath).href;
+                const bannerPath = new URL('banner.jpg', folderItem.folderPath).href;
+                const nfoPath = new URL('movie.nfo', folderItem.folderPath).href;
+
+                let savedCount = 0;
+
+                if (needPoster && meta.poster) {
+                    try {
+                        const blob = await fetchImageBlob(meta.poster);
+                        await webdav.put(posterPath, blob, 'image/jpeg');
+                        existingCoverUrl = posterPath;
+                        savedCount++;
+                    } catch (err) {
+                        UI.log(`[ERROR POSTER] ${folderItem.name}: ${err.message}`, 'error');
+                    }
+                }
+
+                if (needThumb && meta.thumb) {
+                    try {
+                        const blob = await fetchImageBlob(meta.thumb);
+                        await webdav.put(thumbPath, blob, 'image/jpeg');
+                        savedCount++;
+                    } catch (err) {
+                        UI.log(`[ERROR THUMB] ${folderItem.name}: ${err.message}`, 'warn');
+                    }
+                }
+
+                if (needBanner && meta.banner) {
+                    try {
+                        const blob = await fetchImageBlob(meta.banner);
+                        await webdav.put(bannerPath, blob, 'image/jpeg');
+                        savedCount++;
+                    } catch (err) {
+                        UI.log(`[ERROR BANNER] ${folderItem.name}: ${err.message}`, 'warn');
+                    }
+                }
+
+                if (needNfo) {
+                    try {
+                        const nfo = NFO.generate(meta);
+                        await webdav.put(nfoPath, nfo, 'text/xml');
+                        savedCount++;
+                    } catch (err) {
+                        UI.log(`[ERROR NFO] ${folderItem.name}: ${err.message}`, 'warn');
+                    }
+                }
+
+                if (savedCount > 0) {
+                    UI.log(`[${meta.source}] Guardado (${savedCount} arch.): ${folderItem.name}`, 'success');
+                } else {
+                    UI.log(`[${meta.source}] Sin archivos nuevos descargados para: ${folderItem.name}`, 'warn');
+                }
+
+                const finalDisplayPoster = existingCoverUrl ? `${existingCoverUrl}?t=${Date.now()}` : meta.poster;
+                const badgeSource = existingCoverUrl ? meta.source : 'MISSING';
+                UI.card(folderItem, finalDisplayPoster, badgeSource);
+                LibraryCache.upsert(folderItem, existingCoverUrl || meta.poster, badgeSource);
+            }
+        };
+
+        const FolderModal = {
+            currentFolder: null,
+            open: async (encodedItem) => {
+                const folderItem = JSON.parse(decodeURIComponent(encodedItem));
+                FolderModal.currentFolder = folderItem;
+
+                const modal = document.getElementById('folderFilesModal');
+                const listEl = document.getElementById('folderFilesList');
+                const renameInput = document.getElementById('renameFolderInput');
+                const renameBtn = document.getElementById('renameFolderBtn');
+
+                renameInput.value = folderItem.name;
+                listEl.innerHTML = '<div style="color:#aaa;">Cargando archivos...</div>';
+                modal.style.display = 'flex';
+
+                renameBtn.onclick = () => FolderModal.renameFolder();
+                await FolderModal.refreshList();
+            },
+            refreshList: async () => {
+                const folderItem = FolderModal.currentFolder;
+                const listEl = document.getElementById('folderFilesList');
+                try {
+                    const entries = await webdav.propfind(folderItem.folderPath);
+                    listEl.innerHTML = '';
+
+                    if (entries.length === 0) {
+                        listEl.innerHTML = '<div style="color:#888;">Carpeta vacía.</div>';
+                        return;
+                    }
+
+                    entries.sort((a, b) => {
+                        if (a.isCollection !== b.isCollection) return a.isCollection ? -1 : 1;
+                        return a.name.localeCompare(b.name, undefined, { numeric: true });
+                    });
+
+                    entries.forEach(entry => {
+                        const row = document.createElement('div');
+                        row.className = 'folder-file-row';
+
+                        const icon = entry.isCollection ? '📁' : '📄';
+                        const sizeText = entry.size ? formatFileSize(entry.size) : (entry.isCollection ? 'Carpeta' : '');
+
+                        const input = document.createElement('input');
+                        input.type = 'text';
+                        input.value = entry.name;
+
+                        const renBtn = document.createElement('button');
+                        renBtn.className = 'btn btn-small';
+                        renBtn.textContent = 'Renombrar';
+                        renBtn.onclick = async () => {
+                            const newName = input.value.trim();
+                            if (!newName || newName === entry.name) return;
+                            try {
+                                const dst = entry.isCollection
+                                    ? new URL(encodeURIComponent(newName) + '/', folderItem.folderPath).href
+                                    : new URL(encodeURIComponent(newName), folderItem.folderPath).href;
+                                await webdav.move(entry.url, dst);
+                                UI.toast(`Renombrado a ${newName}`, 'success');
+                                await FolderModal.refreshList();
+                            } catch (err) {
+                                UI.toast(`Error renombrando: ${err.message}`, 'error');
+                            }
+                        };
+
+                        const delBtn = document.createElement('button');
+                        delBtn.className = 'btn btn-small btn-danger';
+                        delBtn.textContent = '🗑️';
+                        delBtn.title = 'Borrar';
+                        delBtn.onclick = async () => {
+                            if (!confirm(`¿Borrar "${entry.name}"?`)) return;
+                            try {
+                                await webdav.delete(entry.url);
+                                UI.toast(`Borrado: ${entry.name}`, 'success');
+                                await FolderModal.refreshList();
+                            } catch (err) {
+                                UI.toast(`Error borrando: ${err.message}`, 'error');
+                            }
+                        };
+
+                        const iconSpan = document.createElement('span');
+                        iconSpan.textContent = icon;
+                        const sizeSpan = document.createElement('span');
+                        sizeSpan.className = 'file-meta-tag';
+                        sizeSpan.textContent = sizeText;
+
+                        row.appendChild(iconSpan);
+                        row.appendChild(input);
+                        if (sizeText) row.appendChild(sizeSpan);
+                        row.appendChild(renBtn);
+                        row.appendChild(delBtn);
+                        listEl.appendChild(row);
+                    });
+                } catch (e) {
+                    listEl.innerHTML = `<div style="color:#ef4444;">Error cargando archivos: ${e.message}</div>`;
+                }
+            },
+            renameFolder: async () => {
+                const folderItem = FolderModal.currentFolder;
+                const newName = sanitizeFileName(document.getElementById('renameFolderInput').value);
+                if (!newName || newName === folderItem.name) return;
+
+                try {
+                    const oldPath = folderItem.folderPath;
+                    const oldCardId = makeCardId(folderItem);
+                    const newPath = new URL(encodeURIComponent(newName) + '/', webdav.baseUrl).href;
+
+                    await webdav.move(oldPath, newPath);
+                    UI.toast(`Carpeta renombrada a "${newName}"`, 'success');
+                    UI.log(`Renombrada carpeta: ${folderItem.name} -> ${newName}`, 'success');
+
+                    LibraryCache.remove(oldPath);
+                    const oldCard = document.getElementById(oldCardId);
+                    if (oldCard) oldCard.remove();
+
+                    folderItem.name = newName;
+                    folderItem.searchTitle = cleanMediaTitle(newName);
+                    folderItem.folderPath = newPath;
+
+                    const exts = getSelectedExtensions();
+                    const opts = {
+                        poster: document.getElementById('doPoster').checked,
+                        thumb: document.getElementById('doThumb').checked,
+                        banner: document.getElementById('doBanner').checked,
+                        nfo: document.getElementById('doNfo').checked,
+                        overwrite: document.getElementById('doOverwrite').checked,
+                        rename: false
+                    };
+                    await Sync.processFolder(folderItem, opts, exts);
+                    await LibraryCache.save();
+                    await FolderModal.refreshList();
+                } catch (e) {
+                    UI.toast(`Error renombrando carpeta: ${e.message}`, 'error');
+                }
+            }
+        };
+
+        const Inline = {
+            toggle: (id) => {
+                const div = document.getElementById(`search-${id}`);
+                div.style.display = div.style.display === 'none' ? 'block' : 'none';
+            },
+            search: async (id, folderData) => {
+                const folderItem = JSON.parse(decodeURIComponent(folderData));
+                const term = document.getElementById(`input-${id}`).value;
+                const grid = document.getElementById(`res-${id}`);
+                const k = Config.getEnabledKeys();
+                
+                grid.innerHTML = 'Buscando...';
+                if (k.tmdb) {
+                    try {
+                        const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(term)}&language=es-ES`, k.tmdb);
+                        grid.innerHTML = '';
+                        const list = (data.results || []).filter(r => (r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path).slice(0, 6);
+                        if (list.length === 0) {
+                            grid.innerHTML = '<span style="font-size:0.75em;color:#aaa;">Sin resultados</span>';
+                            return;
+                        }
+                        list.forEach(m => {
+                            const isTv = m.media_type === 'tv';
+                            const img = document.createElement('img');
+                            img.src = `https://image.tmdb.org/t/p/w200${m.poster_path}`;
+                            const div = document.createElement('div');
+                            div.className = 'mini-result-item';
+                            div.appendChild(img);
+                            
+                            div.onclick = async () => {
+                                UI.toast("Obteniendo portadas...");
+                                const d = isTv
+                                    ? await tmdbFetch(`/tv/${m.id}?language=es-ES&append_to_response=credits,external_ids`, k.tmdb)
+                                    : await tmdbFetch(`/movie/${m.id}?language=es-ES&append_to_response=credits,release_dates`, k.tmdb);
+                                
+                                const relDate = isTv ? d.first_air_date : d.release_date;
+                                const meta = {
+                                    title: isTv ? d.name : d.title,
+                                    originalTitle: isTv ? d.original_name : d.original_title,
+                                    year: relDate ? relDate.split('-')[0] : '', date: relDate || '',
+                                    plot: d.overview || '', tagline: d.tagline || '', rating: d.vote_average || '', votes: d.vote_count || '',
+                                    poster: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null,
+                                    thumb: d.backdrop_path ? `https://image.tmdb.org/t/p/w780${d.backdrop_path}` : null,
+                                    backdrop: d.backdrop_path ? `https://image.tmdb.org/t/p/original${d.backdrop_path}` : null,
+                                    tmdbId: d.id, imdbId: isTv ? (d.external_ids?.imdb_id || '') : (d.imdb_id || ''),
+                                    genres: d.genres || [], studios: d.production_companies || [],
+                                    cast: d.credits?.cast || [], crew: d.credits?.crew || [],
+                                    source: 'MANUAL'
+                                };
+
+                                const images = isTv ? [] : await API.getImages(d.id);
+                                Inline.openCoverSelector(folderItem, meta, images);
+                            };
+                            grid.appendChild(div);
+                        });
+                    } catch (e) {
+                        grid.innerHTML = `<span style="font-size:0.75em;color:#ef4444;">${e.message}</span>`;
+                    }
+                } else {
+                    grid.innerHTML = 'Habilita TMDB en ⚙️';
+                }
+            },
+            
+            openCoverSelector: (folderItem, meta, images) => {
+                const modal = document.getElementById('coverSelectorModal');
+                const grid = document.getElementById('galleryGrid');
+                grid.innerHTML = '';
+                
+                if(images.length === 0) {
+                    UI.toast("Aplicando portada principal...");
+                    Inline.save(folderItem, meta);
+                    return;
+                }
+
+                images.forEach(img => {
+                    const div = document.createElement('div');
+                    div.className = 'gallery-item';
+                    div.innerHTML = `<img src="${img.thumb || img.url}" loading="lazy"><div style="position:absolute;bottom:0;right:0;background:rgba(0,0,0,0.7);color:white;font-size:0.6em;padding:2px;">${img.source}</div>`;
+                    div.onclick = () => Inline.openFullScreenPreview(folderItem, meta, img.url);
+                    grid.appendChild(div);
+                });
+                
+                modal.style.display = 'flex';
+            },
+
+            openFullScreenPreview: (folderItem, meta, imageUrl) => {
+                const fsModal = document.getElementById('fullScreenModal');
+                const imgElem = document.getElementById('fsImage');
+                const btn = document.getElementById('fsDownloadBtn');
+                
+                imgElem.src = imageUrl;
+                fsModal.style.display = 'flex';
+                
+                btn.onclick = async () => {
+                    btn.textContent = "Descargando...";
+                    meta.poster = imageUrl;
+                    await Inline.save(folderItem, meta);
+                    btn.textContent = "⬇️ Descargar y Aplicar";
+                    fsModal.style.display = 'none';
+                    document.getElementById('coverSelectorModal').style.display = 'none';
+                };
+            },
+
+            save: async (folderItem, meta) => {
+                UI.toast("Guardando...", "info");
+                try {
+                    const opts = {
+                        poster: true,
+                        thumb: document.getElementById('doThumb').checked,
+                        nfo: document.getElementById('doNfo').checked
+                    };
+
+                    const posterPath = new URL('poster.jpg', folderItem.folderPath).href;
+                    const thumbPath = new URL('thumb.jpg', folderItem.folderPath).href;
+                    const nfoPath = new URL('movie.nfo', folderItem.folderPath).href;
+
+                    if (opts.poster && meta.poster) {
+                        const blob = await fetchImageBlob(meta.poster);
+                        await webdav.put(posterPath, blob, 'image/jpeg');
+                    }
+                    if (opts.thumb && meta.thumb) {
+                        try {
+                            const blob = await fetchImageBlob(meta.thumb);
+                            await webdav.put(thumbPath, blob, 'image/jpeg');
+                        } catch (e) {}
+                    }
+                    if (opts.nfo) {
+                        const nfo = NFO.generate(meta);
+                        await webdav.put(nfoPath, nfo, 'text/xml');
+                    }
+                    
+                    UI.toast("Actualizado correctamente", "success");
+                    const newLocalUrl = `${posterPath}?t=${Date.now()}`;
+                    UI.card(folderItem, newLocalUrl, 'MANUAL');
+                    LibraryCache.upsert(folderItem, posterPath, 'MANUAL');
+                    await LibraryCache.save();
+                } catch(e) {
+                    UI.log(`Error guardando manualmente ${folderItem.name}: ${e.message}`, 'error');
+                    UI.toast("Error al guardar", "error");
+                }
+            }
+        };
+
+        const NFO = {
+            generate: (m) => {
+                const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+                let actorsXml = (m.cast || []).map(a => `<actor><name>${escapeXml(a.name)}</name><role>${escapeXml(a.character)}</role><thumb>${a.profile_path ? 'http://image.tmdb.org/t/p/h632'+a.profile_path : ''}</thumb></actor>`).join('');
+                return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<movie>
+  <title>${escapeXml(m.title)}</title>
+  <originaltitle>${escapeXml(m.originalTitle)}</originaltitle>
+  <year>${escapeXml(m.year)}</year>
+  <rating>${escapeXml(m.rating)}</rating>
+  <plot>${escapeXml(m.plot)}</plot>
+  <thumb aspect="poster">${escapeXml(m.poster)}</thumb>
+  <fanart><thumb>${escapeXml(m.backdrop)}</thumb></fanart>
+  <id>${escapeXml(m.imdbId)}</id>
+  <tmdbid>${escapeXml(m.tmdbId)}</tmdbid>
+  <premiered>${escapeXml(m.date)}</premiered>
+  ${actorsXml}
+  <dateadded>${now}</dateadded>
+  <source>${escapeXml(m.source)}</source>
+</movie>`;
+            }
+        };
+
+        const Filter = {
+            init: () => {
+                document.getElementById('filterInput').addEventListener('keyup', (e) => {
+                    const term = e.target.value.toLowerCase();
+                    const cards = document.querySelectorAll('.movie-card');
+                    cards.forEach(c => {
+                        const t = c.querySelector('.movie-title').textContent.toLowerCase();
+                        c.style.display = t.includes(term) ? 'flex' : 'none';
+                    });
+                });
+            },
+            apply: () => {
+                const term = document.getElementById('filterInput').value.toLowerCase();
+                if(term) document.getElementById('filterInput').dispatchEvent(new Event('keyup'));
+            }
+        };
+
+        const Organization = {
+            items: [], existingDirs: [], index: 0, queue: [],
+            
+            start: async () => {
+                UI.toast("Escaneando raíz...");
+                const exts = getSelectedExtensions();
+                const all = await webdav.propfind(webdav.baseUrl);
+                Organization.items = all.filter(i => i && i.name && !i.isCollection && exts.includes(i.ext));
+                Organization.existingDirs = all.filter(i => i && i.isCollection).map(i => i.name.replace(/\/$/, ""));
+
+                if(!Organization.items.length) return UI.toast("No hay archivos sueltos en la raíz");
+                
+                Organization.index = 0; Organization.queue = [];
+                document.getElementById('organizeModal').style.display = 'flex';
+                const folderInput = document.getElementById('orgFolderInput');
+                folderInput.removeEventListener('input', Organization.checkSimilarity);
+                folderInput.addEventListener('input', Organization.checkSimilarity);
+                Organization.show();
+            },
+            
+            show: () => {
+                if(Organization.index >= Organization.items.length) {
+                    document.getElementById('organizeModal').style.display = 'none';
+                    Organization.run();
+                    return;
+                }
+                const item = Organization.items[Organization.index];
+                document.getElementById('orgIndex').innerText = Organization.index + 1;
+                document.getElementById('orgTotal').innerText = Organization.items.length;
+                document.getElementById('orgFilename').innerText = item.name;
+                
+                const suggestedName = cleanMediaTitle(item.name.replace(/\.[^/.]+$/, ""));
+                document.getElementById('orgFolderInput').value = suggestedName;
+                document.getElementById('orgFileInput').value = item.name;
+                
+                Organization.checkSimilarity();
+                document.getElementById('orgFolderInput').focus();
+            },
+            
+            checkSimilarity: () => {
+                const input = document.getElementById('orgFolderInput').value;
+                const normInput = Utils.removeAccents(input);
+                const box = document.getElementById('orgSuggestion');
+                const delBtn = document.getElementById('orgDeleteBtn');
+                
+                if (normInput.length < 3) { 
+                    box.style.display = 'none'; 
+                    delBtn.style.display = 'none'; 
+                    return; 
+                }
+
+                let bestMatch = null;
+                let bestScore = 0;
+
+                for (const dir of Organization.existingDirs) {
+                    const normDir = Utils.removeAccents(dir);
+                    if (normDir === normInput && dir !== input) { bestMatch = dir; bestScore = 1.0; break; }
+                    const score = Utils.getSimilarity(normInput, normDir);
+                    if (score > bestScore) { bestScore = score; bestMatch = dir; }
+                }
+
+                if (bestScore > 0.85 && bestMatch && bestMatch !== input) {
+                    box.style.display = 'flex';
+                    document.getElementById('similarName').innerText = bestMatch;
+                    document.getElementById('similarName').dataset.value = bestMatch;
+                    delBtn.style.display = 'block';
+                } else {
+                    box.style.display = 'none';
+                    delBtn.style.display = 'none';
+                }
+            },
+
+            useSuggestion: () => {
+                const suggestion = document.getElementById('similarName').dataset.value;
+                if(suggestion) {
+                    document.getElementById('orgFolderInput').value = suggestion;
+                    document.getElementById('orgSuggestion').style.display = 'none';
+                    document.getElementById('orgDeleteBtn').style.display = 'none';
+                }
+            },
+
+            deleteCurrent: async () => {
+                if(!confirm("¿Estás seguro de que quieres BORRAR definitivamente este archivo?")) return;
+                
+                const item = Organization.items[Organization.index];
+                UI.log(`Borrando: ${item.name}`, 'warn');
+                
+                try {
+                    await webdav.delete(item.url);
+                    UI.toast("Archivo borrado");
+                    Organization.index++;
+                    Organization.show();
+                } catch(e) {
+                    UI.log("Error al borrar: " + e.message, 'error');
+                }
+            },
+
+            confirm: () => {
+                const folder = sanitizeFileName(document.getElementById('orgFolderInput').value);
+                const targetFile = sanitizeFileName(document.getElementById('orgFileInput').value) || Organization.items[Organization.index].name;
+                if(folder) {
+                    if (!Organization.existingDirs.includes(folder)) Organization.existingDirs.push(folder);
+                    Organization.queue.push({ ...Organization.items[Organization.index], target: folder, targetFile });
+                }
+                Organization.index++; Organization.show();
+            },
+            
+            skip: () => { Organization.index++; Organization.show(); },
+            cancel: () => document.getElementById('organizeModal').style.display = 'none',
+            
+            run: async () => {
+                UI.log("Iniciando organización...", 'info');
+                for (const t of Organization.queue) {
+                    try {
+                        const targetDirEncoded = new URL(encodeURIComponent(t.target) + '/', webdav.baseUrl).href;
+                        await webdav.mkcol(targetDirEncoded).catch(() => {});
+                        const src = t.url;
+                        const dst = new URL(encodeURIComponent(t.targetFile), targetDirEncoded).href;
+                        await webdav.move(src, dst);
+                        UI.log(`Movido: ${t.name} -> ${t.target}/${t.targetFile}`, 'success');
+                    } catch(e) { UI.log(`Error moviendo ${t.name}: ${e.message}`, 'error'); }
+                }
+                UI.toast("Organización finalizada");
+            }
+        };
+
+        document.getElementById('settingsToggle').onclick = () => {
+            const p = document.getElementById('configPanelContent'); p.style.display = p.style.display==='block'?'none':'block';
+        };
+        document.getElementById('saveConfigBtn').onclick = Config.save;
+        document.getElementById('syncBtn').onclick = Sync.start;
+        document.getElementById('stopBtn').onclick = () => Sync.running = false;
+        document.getElementById('organizeBtn').onclick = Organization.start;
+        Filter.init();
+        Config.load();
+        LibraryCache.load();
+    </script>
+</body>
+</html>
