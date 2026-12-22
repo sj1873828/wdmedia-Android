@@ -48,6 +48,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -967,21 +968,42 @@ class InternalPlayerActivity : ComponentActivity() {
         }
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 3000
-                conn.readTimeout = 3000
-                if (liveAuthUser.isNotBlank() || liveAuthPass.isNotBlank()) {
-                    val creds = "$liveAuthUser:$liveAuthPass"
-                    val encoded = Base64.encodeToString(creds.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    conn.setRequestProperty("Authorization", "Basic $encoded")
+                val bmp: Bitmap? = when {
+                    url.startsWith(LocalMediaRepository.LOCAL_COVER_ORIGIN) -> {
+                        val coverName = url.removePrefix(LocalMediaRepository.LOCAL_COVER_ORIGIN).substringBefore('?')
+                        val coverFile = java.io.File(java.io.File(filesDir, "local_covers"), coverName)
+                        if (coverFile.exists()) BitmapFactory.decodeFile(coverFile.absolutePath) else null
+                    }
+                    url.startsWith("file://") -> {
+                        val path = Uri.parse(url).path
+                        if (!path.isNullOrBlank() && java.io.File(path).exists()) BitmapFactory.decodeFile(path) else null
+                    }
+                    url.startsWith("/") -> {
+                        if (java.io.File(url).exists()) BitmapFactory.decodeFile(url) else null
+                    }
+                    url.startsWith("content://") -> {
+                        contentResolver.openInputStream(Uri.parse(url))?.use { BitmapFactory.decodeStream(it) }
+                    }
+                    else -> {
+                        val conn = URL(url).openConnection() as HttpURLConnection
+                        conn.connectTimeout = 3000
+                        conn.readTimeout = 3000
+                        if (liveAuthUser.isNotBlank() || liveAuthPass.isNotBlank()) {
+                            val creds = "$liveAuthUser:$liveAuthPass"
+                            val encoded = Base64.encodeToString(creds.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                            conn.setRequestProperty("Authorization", "Basic $encoded")
+                        }
+                        if (conn.responseCode == 200) BitmapFactory.decodeStream(conn.inputStream) else null
+                    }
                 }
-                if (conn.responseCode == 200) {
-                    val bmp = BitmapFactory.decodeStream(conn.inputStream)
-                    withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
+                    if (bmp != null) {
                         floatingPosterImageView.setImageBitmap(bmp)
                         if (isControlsVisible) {
                             floatingPosterContainer.visibility = View.VISIBLE
                         }
+                    } else {
+                        floatingPosterContainer.visibility = View.GONE
                     }
                 }
             } catch (e: Exception) {
@@ -1009,13 +1031,14 @@ class InternalPlayerActivity : ComponentActivity() {
                 val encoded = Base64.encodeToString(creds.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 httpDataSourceFactory.setDefaultRequestProperties(mapOf("Authorization" to "Basic $encoded"))
             }
+            val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(if (isLiveMode) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build()
 
             val player = ExoPlayer.Builder(this, renderersFactory)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
                 .build()
             player.setAudioAttributes(audioAttributes, true)
             player.setWakeMode(C.WAKE_MODE_NETWORK)
@@ -1023,7 +1046,8 @@ class InternalPlayerActivity : ComponentActivity() {
             playerView.player = player
             playerView.keepScreenOn = true
 
-            val mediaItem = MediaItem.fromUri(Uri.parse(url))
+            val resolvedUri = if (url.startsWith("/")) Uri.fromFile(java.io.File(url)) else Uri.parse(url)
+            val mediaItem = MediaItem.fromUri(resolvedUri)
             player.setMediaItem(mediaItem)
 
             var hasAppliedInitialSeek = false

@@ -331,7 +331,12 @@ const categoryItems = [
             window.location.href = target;
         }
     } },
-    { title: "Películas Alta Calidad", image: "peliculas-alta-calidad.jpg", action: () => { window.location.href = "peliculas-hq.html"; } }
+    { title: "Películas Alta Calidad", image: "peliculas-alta-calidad.jpg", action: () => { window.location.href = "peliculas-hq.html"; } },
+    {
+        title: "Almacenamiento Interno",
+        image: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='180' viewBox='0 0 320 180'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%230b1d3a'/><stop offset='100%' stop-color='%230075eb'/></linearGradient></defs><rect width='100%' height='100%' fill='url(%23g)'/><path d='M92 64h46l14 14h76c6 0 10 4 10 10v44c0 6-4 10-10 10H92c-6 0-10-4-10-10V74c0-6 4-10 10-10z' fill='rgba(255,255,255,0.22)' stroke='%23ffffff' stroke-width='4'/><text x='160' y='118' fill='%23ffffff' font-size='18' font-weight='bold' font-family='sans-serif' text-anchor='middle'>SQLite Local</text></svg>",
+        action: () => openLocalStorageExplorer('')
+    }
 ];
 
 function createCategoryGrid() {
@@ -346,7 +351,7 @@ function createCategoryGrid() {
         const img = document.createElement("img");
         
         const fallbackUrls = [];
-        if (!item.image.startsWith('http')) {
+        if (!item.image.startsWith('http') && !item.image.startsWith('data:')) {
             if (item.title === "Series") {
                 fallbackUrls.push(`http://${serverHost}:${serverPort}/wdmedia/series.jpg`);
                 fallbackUrls.push(`http://${serverHost}:${serverPort}/TG_Series/Fondo/Fondo.jpg`);
@@ -583,6 +588,8 @@ function openGallery(mode) {
     allImages = []; 
     filteredImages = [];
     document.getElementById('home-view').style.display = 'none';
+    const localView = document.getElementById('local-storage-view');
+    if (localView) localView.style.display = 'none';
     document.getElementById('details-view').style.display = 'none';
     document.getElementById('gallery-view').style.display = 'block';
     window.scrollTo(0, 0);
@@ -663,6 +670,8 @@ function returnToHome(event) {
     galleryRenderToken++;
     document.getElementById('details-view').style.display = 'none';
     document.getElementById('gallery-view').style.display = 'none';
+    const localView = document.getElementById('local-storage-view');
+    if (localView) localView.style.display = 'none';
     document.getElementById('home-view').style.display = 'block';
     document.body.classList.remove('gallery-mode');
     setBackground(null);
@@ -2528,6 +2537,7 @@ function getVisibleContext() {
     const srvModal = document.getElementById('serverModal');
     const detailsView = document.getElementById('details-view');
     const galleryView = document.getElementById('gallery-view');
+    const localStorageView = document.getElementById('local-storage-view');
 
     if (playerModal && playerModal.style.display === 'flex') return playerModal;
     if (hideModal && hideModal.style.display === 'flex') return hideModal;
@@ -2536,6 +2546,7 @@ function getVisibleContext() {
     if (srvModal && srvModal.style.display === 'flex') return srvModal;
     if (detailsView && detailsView.style.display === 'flex') return detailsView;
     if (galleryView && galleryView.style.display === 'block') return galleryView;
+    if (localStorageView && localStorageView.style.display !== 'none') return localStorageView;
     return document.body;
 }
 
@@ -2733,6 +2744,16 @@ window.handleTvBack = function() {
             return true;
         }
 
+        // Step 2b: If in local-storage-view (Almacenamiento Interno explorer)
+        const localView = document.getElementById('local-storage-view');
+        if (localView && localView.style.display !== 'none' && window.getComputedStyle(localView).display !== 'none') {
+            if (window.LocalStorageManager && window.LocalStorageManager.handleBack()) {
+                return true;
+            }
+            returnToHome();
+            return true;
+        }
+
         // Step 3: Already at home-view (Level 1) -> return false to let Android handle app exit
         return false;
     } catch (e) {
@@ -2745,6 +2766,11 @@ window.handleTvBack = function() {
             }
             const gv = document.getElementById('gallery-view');
             if (gv && window.getComputedStyle(gv).display !== 'none') {
+                returnToHome();
+                return true;
+            }
+            const lv = document.getElementById('local-storage-view');
+            if (lv && window.getComputedStyle(lv).display !== 'none') {
                 returnToHome();
                 return true;
             }
@@ -2765,6 +2791,9 @@ function refreshHomePage() {
     loadLatestPlays();
     createCategoryGrid();
     loadImagesForCarrusel();
+    if (window.LocalStorageManager) {
+        window.LocalStorageManager.init();
+    }
 }
 
 function updateActiveViewLink(activeId) {
@@ -3942,6 +3971,972 @@ function initAppModeSelector() {
         if (tvRadio) tvRadio.checked = true;
     }
 }
+
+// =========================================================================
+// ALMACENAMIENTO INTERNO: ÍNDICE SQLITE PERSISTENTE Y SINCRONIZACIÓN INCREMENTAL
+// =========================================================================
+const LocalStorageManager = {
+    _initialized: false,
+    _cbSeq: 0,
+    _pendingCallbacks: {},
+    _homeSearchTimer: null,
+    _explorerSearchTimer: null,
+    _autoSyncScheduled: false,
+    _isSyncRunning: false,
+    _hideProgressTimer: null,
+
+    state: {
+        homeQuery: '',
+        homeFolders: [],
+        homeTracks: [],
+        homeStats: null,
+        explorerQuery: '',
+        explorerFilter: 'all', // 'all' | 'folders' | 'audio' | 'video'
+        currentFolderPath: '',
+        explorerFolders: [],
+        explorerTracks: [],
+        explorerStats: null,
+        liveFolderMap: new Map(),
+        liveTrackMap: new Map(),
+        audioQueue: [],
+        audioQueueIndex: -1,
+        currentAudioPath: ''
+    },
+
+    init() {
+        this._bindCallbacksOnce();
+        this._bindDomOnce();
+        this.updatePermissionUi();
+        // Carga inmediata (0ms de bloqueo) desde el índice persistente SQLite
+        this.loadHomeSnapshot();
+        // Sincronización incremental automática en segundo plano para detectar cambios nuevos/modificados/eliminados
+        if (!this._autoSyncScheduled) {
+            this._autoSyncScheduled = true;
+            setTimeout(() => {
+                if (this.hasPermission() && !this.isBridgeSyncRunning()) {
+                    this.startIncrementalSync(false, true);
+                }
+            }, 450);
+        }
+    },
+
+    hasBridge() {
+        return !!(window.AndroidBridge && typeof window.AndroidBridge.loadLocalStorageSnapshotAsync === 'function');
+    },
+
+    hasPermission() {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.hasLocalStoragePermission !== 'function') {
+            return false;
+        }
+        try {
+            return !!window.AndroidBridge.hasLocalStoragePermission();
+        } catch (e) {
+            return false;
+        }
+    },
+
+    isBridgeSyncRunning() {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.isLocalIncrementalSyncRunning !== 'function') {
+            return this._isSyncRunning;
+        }
+        try {
+            return !!window.AndroidBridge.isLocalIncrementalSyncRunning();
+        } catch (e) {
+            return this._isSyncRunning;
+        }
+    },
+
+    updatePermissionUi() {
+        const granted = this.hasPermission();
+        const homeBanner = document.getElementById('homeLocalPermissionBanner');
+        const viewBanner = document.getElementById('localViewPermissionBanner');
+        if (homeBanner) homeBanner.style.display = granted ? 'none' : 'flex';
+        if (viewBanner) viewBanner.style.display = granted ? 'none' : 'flex';
+    },
+
+    requestPermission() {
+        if (window.AndroidBridge && typeof window.AndroidBridge.requestLocalStoragePermission === 'function') {
+            window.AndroidBridge.requestLocalStoragePermission();
+        } else {
+            showNotification("Solo disponible en Android");
+        }
+    },
+
+    _nextCb(handler) {
+        const id = `local_cb_${++this._cbSeq}_${Date.now()}`;
+        this._pendingCallbacks[id] = handler;
+        return id;
+    },
+
+    _bindCallbacksOnce() {
+        if (window.__wdLocalCallbacksBound) return;
+        window.__wdLocalCallbacksBound = true;
+
+        window.onLocalStorageData = (callbackId, payloadJson) => {
+            const cb = this._pendingCallbacks[callbackId];
+            if (cb) {
+                delete this._pendingCallbacks[callbackId];
+                try {
+                    const parsed = typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson;
+                    cb(parsed);
+                } catch (e) {
+                    console.error('Error parsing SQLite snapshot JSON:', e);
+                }
+            }
+        };
+
+        window.onLocalStoragePermissionResult = (granted) => {
+            this.updatePermissionUi();
+            if (granted) {
+                showNotification("Permiso concedido. Sincronizando almacenamiento interno...");
+                this.startIncrementalSync(false, false);
+            } else {
+                showNotification("Permiso de almacenamiento multimedia denegado");
+            }
+        };
+
+        window.onLocalIndexProgress = (progressJson) => {
+            try {
+                const p = typeof progressJson === 'string' ? JSON.parse(progressJson) : progressJson;
+                this._handleSyncProgress(p);
+            } catch (e) {
+                console.error('Error parsing local index progress:', e);
+            }
+        };
+
+        window.onLocalIndexPartialBatch = (batchJson) => {
+            try {
+                const batch = typeof batchJson === 'string' ? JSON.parse(batchJson) : batchJson;
+                this._handlePartialBatch(batch);
+            } catch (e) {
+                console.error('Error parsing local index partial batch:', e);
+            }
+        };
+
+        window.onLocalIndexCompleted = (summaryJson) => {
+            try {
+                const summary = typeof summaryJson === 'string' ? JSON.parse(summaryJson) : summaryJson;
+                this._handleSyncCompleted(summary);
+            } catch (e) {
+                console.error('Error parsing local index summary:', e);
+            }
+        };
+
+        window.onLocalIndexError = (msg) => {
+            this._isSyncRunning = false;
+            this._toggleSyncButtons(false);
+            this._hideProgressCards(1200);
+            showNotification(msg || "Error en sincronización de almacenamiento interno");
+        };
+    },
+
+    _bindDomOnce() {
+        if (this._initialized) return;
+        this._initialized = true;
+
+        const homeSyncBtn = document.getElementById('homeLocalSyncBtn');
+        if (homeSyncBtn) {
+            homeSyncBtn.onclick = () => this.startIncrementalSync(false, false);
+        }
+        const homeOpenBtn = document.getElementById('homeLocalOpenExplorerBtn');
+        if (homeOpenBtn) {
+            homeOpenBtn.onclick = () => this.openExplorer('');
+        }
+        const homeGrantBtn = document.getElementById('homeLocalGrantPermBtn');
+        if (homeGrantBtn) {
+            homeGrantBtn.onclick = () => this.requestPermission();
+        }
+        const viewGrantBtn = document.getElementById('localViewGrantPermBtn');
+        if (viewGrantBtn) {
+            viewGrantBtn.onclick = () => this.requestPermission();
+        }
+
+        const homeSearchInput = document.getElementById('homeLocalSearchInput');
+        const homeClearBtn = document.getElementById('homeLocalClearSearchBtn');
+        if (homeSearchInput) {
+            homeSearchInput.addEventListener('input', () => {
+                const q = homeSearchInput.value || '';
+                this.state.homeQuery = q;
+                if (homeClearBtn) homeClearBtn.style.display = q.trim() ? 'inline-flex' : 'none';
+                clearTimeout(this._homeSearchTimer);
+                this._homeSearchTimer = setTimeout(() => {
+                    this.loadHomeSnapshot();
+                }, 65);
+            });
+        }
+        if (homeClearBtn && homeSearchInput) {
+            homeClearBtn.onclick = () => {
+                homeSearchInput.value = '';
+                this.state.homeQuery = '';
+                homeClearBtn.style.display = 'none';
+                this.loadHomeSnapshot();
+            };
+        }
+
+        const localSearchInput = document.getElementById('localSearchInput');
+        const localClearBtn = document.getElementById('localClearSearchBtn');
+        if (localSearchInput) {
+            localSearchInput.addEventListener('input', () => {
+                const q = localSearchInput.value || '';
+                this.state.explorerQuery = q;
+                if (localClearBtn) localClearBtn.style.display = q.trim() ? 'inline-flex' : 'none';
+                clearTimeout(this._explorerSearchTimer);
+                this._explorerSearchTimer = setTimeout(() => {
+                    this.loadExplorerData();
+                }, 65);
+            });
+        }
+        if (localClearBtn && localSearchInput) {
+            localClearBtn.onclick = () => {
+                localSearchInput.value = '';
+                this.state.explorerQuery = '';
+                localClearBtn.style.display = 'none';
+                this.loadExplorerData();
+            };
+        }
+
+        const backBtn = document.getElementById('localBackBtn');
+        if (backBtn) {
+            backBtn.onclick = () => {
+                if (!this.handleBack()) returnToHome();
+            };
+        }
+        const homeBtn = document.getElementById('localHomeBtn');
+        if (homeBtn) {
+            homeBtn.onclick = (e) => returnToHome(e);
+        }
+
+        const incBtn = document.getElementById('localSyncIncrementalBtn');
+        if (incBtn) {
+            incBtn.onclick = () => this.startIncrementalSync(false, false);
+        }
+        const fullBtn = document.getElementById('localSyncFullBtn');
+        if (fullBtn) {
+            fullBtn.onclick = () => this.startIncrementalSync(true, false);
+        }
+        const cancelBtn = document.getElementById('localSyncCancelBtn');
+        if (cancelBtn) {
+            cancelBtn.onclick = () => this.cancelSync();
+        }
+
+        document.querySelectorAll('#localFilterTabs .local-filter-tab').forEach((tab) => {
+            tab.onclick = () => {
+                const nextFilter = tab.getAttribute('data-filter') || 'all';
+                this.state.explorerFilter = nextFilter;
+                document.querySelectorAll('#localFilterTabs .local-filter-tab').forEach((t) => {
+                    t.classList.toggle('active', t === tab);
+                });
+                this.loadExplorerData();
+            };
+        });
+
+        this._bindAudioPlayerControls();
+    },
+
+    _bindAudioPlayerControls() {
+        const audio = document.getElementById('localAudioElement');
+        const playBtn = document.getElementById('localAudioPlayBtn');
+        const prevBtn = document.getElementById('localAudioPrevBtn');
+        const nextBtn = document.getElementById('localAudioNextBtn');
+        const closeBtn = document.getElementById('localAudioCloseBtn');
+        const progressWrap = document.getElementById('localAudioProgressWrap');
+        const progressFill = document.getElementById('localAudioProgressFill');
+        const timeEl = document.getElementById('localAudioTime');
+        const bar = document.getElementById('localAudioPlayerBar');
+
+        if (!audio || !bar) return;
+
+        const updatePlayIcon = () => {
+            if (playBtn) playBtn.textContent = audio.paused ? '▶' : '⏸';
+        };
+
+        audio.addEventListener('play', () => {
+            updatePlayIcon();
+            const t = document.getElementById('localAudioTitle')?.textContent || 'Audio Local';
+            if (window.AndroidBridge && window.AndroidBridge.setWebMediaActive) {
+                try { window.AndroidBridge.setWebMediaActive(true, t); } catch (e) {}
+            }
+        });
+        audio.addEventListener('pause', () => {
+            updatePlayIcon();
+            if (window.AndroidBridge && window.AndroidBridge.setWebMediaActive) {
+                try { window.AndroidBridge.setWebMediaActive(false, ''); } catch (e) {}
+            }
+        });
+        audio.addEventListener('ended', () => {
+            updatePlayIcon();
+            if (!this.playRelativeAudio(1)) {
+                if (window.AndroidBridge && window.AndroidBridge.setWebMediaActive) {
+                    try { window.AndroidBridge.setWebMediaActive(false, ''); } catch (e) {}
+                }
+            }
+        });
+        audio.addEventListener('timeupdate', () => {
+            const cur = isFinite(audio.currentTime) ? audio.currentTime : 0;
+            const dur = isFinite(audio.duration) ? audio.duration : 0;
+            if (progressFill) {
+                progressFill.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : '0%';
+            }
+            if (timeEl) {
+                timeEl.textContent = `${this._formatSeconds(cur)} / ${this._formatSeconds(dur)}`;
+            }
+        });
+        audio.addEventListener('error', () => {
+            const fallback = audio.dataset.fallbackSrc || '';
+            if (fallback && audio.src !== fallback) {
+                audio.dataset.fallbackSrc = '';
+                audio.src = fallback;
+                audio.play().catch(() => {});
+            } else {
+                showNotification("No se pudo reproducir la pista en el reproductor integrado");
+            }
+        });
+
+        if (playBtn) {
+            playBtn.onclick = () => {
+                if (audio.paused) audio.play().catch(() => {});
+                else audio.pause();
+            };
+        }
+        if (prevBtn) prevBtn.onclick = () => this.playRelativeAudio(-1);
+        if (nextBtn) nextBtn.onclick = () => this.playRelativeAudio(1);
+        if (closeBtn) {
+            closeBtn.onclick = () => {
+                audio.pause();
+                audio.removeAttribute('src');
+                bar.style.display = 'none';
+                this.state.currentAudioPath = '';
+                if (window.AndroidBridge && window.AndroidBridge.setWebMediaActive) {
+                    try { window.AndroidBridge.setWebMediaActive(false, ''); } catch (e) {}
+                }
+            };
+        }
+        if (progressWrap) {
+            progressWrap.onclick = (e) => {
+                if (!isFinite(audio.duration) || audio.duration <= 0) return;
+                const rect = progressWrap.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                audio.currentTime = ratio * audio.duration;
+            };
+        }
+    },
+
+    openExplorer(folderPath = '') {
+        this._bindCallbacksOnce();
+        this._bindDomOnce();
+        this.state.currentFolderPath = folderPath || '';
+        wdDiag.setContext('LocalStorage', 'open_explorer', folderPath ? 'folder' : 'root');
+
+        document.getElementById('home-view').style.display = 'none';
+        document.getElementById('gallery-view').style.display = 'none';
+        document.getElementById('details-view').style.display = 'none';
+        const localView = document.getElementById('local-storage-view');
+        if (localView) localView.style.display = 'block';
+
+        this.updatePermissionUi();
+        this._updateBreadcrumb();
+        this.loadExplorerData();
+        window.scrollTo(0, 0);
+
+        if (this.hasPermission() && !this.isBridgeSyncRunning() && this.state.explorerFolders.length === 0 && this.state.explorerTracks.length === 0) {
+            this.startIncrementalSync(false, true);
+        }
+    },
+
+    handleBack() {
+        if (this.state.explorerQuery && this.state.explorerQuery.trim()) {
+            const input = document.getElementById('localSearchInput');
+            const clearBtn = document.getElementById('localClearSearchBtn');
+            if (input) input.value = '';
+            if (clearBtn) clearBtn.style.display = 'none';
+            this.state.explorerQuery = '';
+            this.loadExplorerData();
+            return true;
+        }
+        if (this.state.currentFolderPath) {
+            this.state.currentFolderPath = '';
+            this._updateBreadcrumb();
+            this.loadExplorerData();
+            return true;
+        }
+        return false;
+    },
+
+    _updateBreadcrumb() {
+        const bc = document.getElementById('localBreadcrumb');
+        if (!bc) return;
+        if (!this.state.currentFolderPath) {
+            bc.textContent = 'Almacenamiento Interno';
+        } else {
+            const folderName = this.state.currentFolderPath.split('/').filter(Boolean).pop() || this.state.currentFolderPath;
+            bc.textContent = `Almacenamiento Interno › ${folderName}`;
+        }
+    },
+
+    loadHomeSnapshot() {
+        if (!this.hasBridge()) return;
+        const query = (this.state.homeQuery || '').trim();
+        const cbId = this._nextCb((data) => {
+            if (!data) return;
+            this.state.homeFolders = Array.isArray(data.folders) ? data.folders : [];
+            this.state.homeTracks = Array.isArray(data.tracks) ? data.tracks : [];
+            this.state.homeStats = data.stats || null;
+            this._seedLiveMaps(this.state.homeFolders, this.state.homeTracks);
+            this._renderHomeStats();
+            this._renderHomeGrid();
+        });
+        if (query) {
+            window.AndroidBridge.searchLocalStorageAsync(cbId, query, 'all');
+        } else {
+            window.AndroidBridge.loadLocalStorageSnapshotAsync(cbId, 'all', '', 24, 0);
+        }
+    },
+
+    loadExplorerData() {
+        if (!this.hasBridge()) return;
+        const query = (this.state.explorerQuery || '').trim();
+        const uiFilter = this.state.explorerFilter || 'all';
+        const sqlType = (uiFilter === 'audio' || uiFilter === 'video') ? uiFilter : 'all';
+        const cbId = this._nextCb((data) => {
+            if (!data) return;
+            this.state.explorerFolders = Array.isArray(data.folders) ? data.folders : [];
+            this.state.explorerTracks = Array.isArray(data.tracks) ? data.tracks : [];
+            this.state.explorerStats = data.stats || null;
+            this._seedLiveMaps(this.state.explorerFolders, this.state.explorerTracks);
+            this._renderExplorerStats();
+            this._renderExplorerContent();
+        });
+        if (query) {
+            window.AndroidBridge.searchLocalStorageAsync(cbId, query, sqlType);
+        } else {
+            window.AndroidBridge.loadLocalStorageSnapshotAsync(cbId, sqlType, this.state.currentFolderPath || '', 120, 0);
+        }
+    },
+
+    startIncrementalSync(forceFull = false, silent = false) {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.startLocalIncrementalSync !== 'function') {
+            if (!silent) showNotification("Sincronización local solo disponible en Android");
+            return;
+        }
+        if (!this.hasPermission()) {
+            if (!silent) this.requestPermission();
+            return;
+        }
+        if (this._hideProgressTimer) {
+            clearTimeout(this._hideProgressTimer);
+            this._hideProgressTimer = null;
+        }
+        this.state.liveFolderMap.clear();
+        this.state.liveTrackMap.clear();
+        const started = window.AndroidBridge.startLocalIncrementalSync(!!forceFull);
+        if (started) {
+            this._isSyncRunning = true;
+            this._toggleSyncButtons(true);
+            this._showProgressCards(forceFull ? 'Iniciando reindexado completo...' : 'Comprobando firmas y cambios...', 3);
+            if (!silent) {
+                showNotification(forceFull ? "Reindexando todo el almacenamiento interno..." : "Sincronizando cambios en almacenamiento interno...");
+            }
+        } else if (!silent && this.isBridgeSyncRunning()) {
+            showNotification("Ya hay una sincronización en curso");
+        }
+    },
+
+    cancelSync() {
+        if (window.AndroidBridge && typeof window.AndroidBridge.cancelLocalIncrementalSync === 'function') {
+            window.AndroidBridge.cancelLocalIncrementalSync();
+        }
+        this._isSyncRunning = false;
+        this._toggleSyncButtons(false);
+        this._hideProgressCards(900);
+        showNotification("Sincronización detenida");
+    },
+
+    _toggleSyncButtons(running) {
+        const homeBtn = document.getElementById('homeLocalSyncBtn');
+        const incBtn = document.getElementById('localSyncIncrementalBtn');
+        const fullBtn = document.getElementById('localSyncFullBtn');
+        const cancelBtn = document.getElementById('localSyncCancelBtn');
+        if (homeBtn) homeBtn.textContent = running ? 'Sincronizando...' : 'Sincronizar';
+        if (incBtn) incBtn.disabled = running;
+        if (fullBtn) fullBtn.disabled = running;
+        if (cancelBtn) cancelBtn.style.display = running ? 'inline-flex' : 'none';
+    },
+
+    _showProgressCards(phase, percent, folder = '', counters = '') {
+        [
+            ['homeLocalSyncProgress', 'homeLocalSyncPhase', 'homeLocalSyncPercent', 'homeLocalProgressFill', 'homeLocalSyncFolder', 'homeLocalSyncCounters'],
+            ['localViewSyncProgress', 'localViewSyncPhase', 'localViewSyncPercent', 'localViewProgressFill', 'localViewSyncFolder', 'localViewSyncCounters']
+        ].forEach(([cardId, phaseId, pctId, fillId, folderId, cntId]) => {
+            const card = document.getElementById(cardId);
+            if (card) card.style.display = 'block';
+            const ph = document.getElementById(phaseId);
+            if (ph && phase) ph.textContent = phase;
+            const pc = document.getElementById(pctId);
+            if (pc) pc.textContent = `${Math.max(0, Math.min(100, percent || 0))}%`;
+            const fill = document.getElementById(fillId);
+            if (fill) fill.style.width = `${Math.max(0, Math.min(100, percent || 0))}%`;
+            const fl = document.getElementById(folderId);
+            if (fl) fl.textContent = folder || '';
+            const cn = document.getElementById(cntId);
+            if (cn) cn.textContent = counters || '';
+        });
+    },
+
+    _hideProgressCards(delayMs = 0) {
+        if (this._hideProgressTimer) clearTimeout(this._hideProgressTimer);
+        this._hideProgressTimer = setTimeout(() => {
+            const c1 = document.getElementById('homeLocalSyncProgress');
+            const c2 = document.getElementById('localViewSyncProgress');
+            if (c1) c1.style.display = 'none';
+            if (c2) c2.style.display = 'none';
+        }, delayMs);
+    },
+
+    _handleSyncProgress(p) {
+        const running = !!p.running;
+        this._isSyncRunning = running;
+        this._toggleSyncButtons(running);
+
+        const folderText = p.currentFolder ? `Carpeta: ${p.currentFolder}` : '';
+        const counterText = `${p.processedFolders || 0}/${p.totalFolders || 0} carp. · Omitidas: ${p.skippedFolders || 0} carp. / ${p.skippedTracks || 0} pistas · Indexadas: ${p.updatedTracks || 0}`;
+        this._showProgressCards(p.phase || 'Sincronizando...', p.percent || 0, folderText, counterText);
+
+        if (!running && (p.percent || 0) >= 100) {
+            this._hideProgressCards(2200);
+        } else if (!running && (p.phase || '').toLowerCase().includes('cancel')) {
+            this._hideProgressCards(1000);
+        }
+    },
+
+    _seedLiveMaps(folders, tracks) {
+        (folders || []).forEach((f) => {
+            if (f && f.folderPath) this.state.liveFolderMap.set(f.folderPath, f);
+        });
+        (tracks || []).forEach((t) => {
+            if (t && t.filePath) this.state.liveTrackMap.set(t.filePath, t);
+        });
+    },
+
+    _handlePartialBatch(batch) {
+        const folders = Array.isArray(batch.folders) ? batch.folders : [];
+        const tracks = Array.isArray(batch.tracks) ? batch.tracks : [];
+        if (folders.length === 0 && tracks.length === 0) return;
+
+        this._seedLiveMaps(folders, tracks);
+
+        // Actualizar resultados parciales en tiempo real en Home si no hay búsqueda activa
+        if (!(this.state.homeQuery || '').trim()) {
+            this.state.homeFolders = Array.from(this.state.liveFolderMap.values())
+                .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))
+                .slice(0, 24);
+            this._renderHomeStats();
+            this._renderHomeGrid();
+        }
+
+        // Actualizar explorador en tiempo real si está visible y no hay búsqueda activa
+        const localView = document.getElementById('local-storage-view');
+        if (localView && localView.style.display !== 'none' && !(this.state.explorerQuery || '').trim()) {
+            const typeFilter = this.state.explorerFilter || 'all';
+            const allFolders = Array.from(this.state.liveFolderMap.values());
+            const allTracks = Array.from(this.state.liveTrackMap.values());
+
+            if (!this.state.currentFolderPath) {
+                this.state.explorerFolders = allFolders.filter((f) => {
+                    if (typeFilter === 'audio') return (f.audioCount || 0) > 0;
+                    if (typeFilter === 'video') return (f.videoCount || 0) > 0;
+                    return true;
+                });
+                this.state.explorerTracks = allTracks.filter((t) => {
+                    if (typeFilter === 'audio' || typeFilter === 'video') return t.mediaType === typeFilter;
+                    return true;
+                }).slice(0, 120);
+            } else {
+                this.state.explorerFolders = [];
+                this.state.explorerTracks = allTracks.filter((t) => {
+                    if (t.folderPath !== this.state.currentFolderPath) return false;
+                    if (typeFilter === 'audio' || typeFilter === 'video') return t.mediaType === typeFilter;
+                    return true;
+                });
+            }
+            this._renderExplorerContent();
+        }
+    },
+
+    _handleSyncCompleted(summary) {
+        this._isSyncRunning = false;
+        this._toggleSyncButtons(false);
+        this._hideProgressCards(2200);
+        if (summary && summary.stats) {
+            this.state.homeStats = summary.stats;
+            this.state.explorerStats = summary.stats;
+        }
+        // Recargar vista autoritativa desde SQLite tras aplicar altas/modificaciones/borrados
+        this.loadHomeSnapshot();
+        const localView = document.getElementById('local-storage-view');
+        if (localView && localView.style.display !== 'none') {
+            this.loadExplorerData();
+        }
+        const skipped = summary.skippedFolders || 0;
+        const updated = summary.updatedTracks || 0;
+        const removed = summary.removedTracks || 0;
+        const badgeMsg = `Índice SQLite actualizado (${updated} nuevas/act., ${skipped} carp. intactas omitidas${removed > 0 ? `, ${removed} eliminadas` : ''})`;
+        showNotification(badgeMsg);
+    },
+
+    _renderHomeStats() {
+        const badge = document.getElementById('homeLocalStatsBadge');
+        if (!badge) return;
+        const s = this.state.homeStats;
+        if (!s || (s.totalTracks || 0) === 0) {
+            badge.textContent = this._isSyncRunning ? 'Escaneando SQLite...' : 'SQLite: sin archivos locales';
+            return;
+        }
+        badge.textContent = `${s.totalFolders || 0} carpetas · ${s.totalAudio || 0} audio · ${s.totalVideo || 0} vídeo`;
+    },
+
+    _renderExplorerStats() {
+        const el = document.getElementById('localViewStatsSummary');
+        if (!el) return;
+        const s = this.state.explorerStats;
+        if (!s) {
+            el.textContent = '';
+            return;
+        }
+        const q = (this.state.explorerQuery || '').trim();
+        if (q) {
+            el.textContent = `Búsqueda instantánea en SQLite para "${q}": ${this.state.explorerFolders.length} carpetas y ${this.state.explorerTracks.length} archivos coincidentes`;
+        } else {
+            const skippedInfo = (s.lastSkippedFolders > 0 || s.lastUpdatedTracks > 0)
+                ? ` · Última sincronización: ${s.lastSkippedFolders} carp. intactas omitidas, ${s.lastUpdatedTracks} actualizadas`
+                : '';
+            el.textContent = `Índice SQLite persistente: ${s.totalFolders || 0} carpetas, ${s.totalTracks || 0} pistas (${s.totalAudio || 0} audio, ${s.totalVideo || 0} vídeo)${skippedInfo}`;
+        }
+    },
+
+    _renderHomeGrid() {
+        const grid = document.getElementById('homeLocalPreviewGrid');
+        if (!grid) return;
+        grid.innerHTML = '';
+
+        const query = (this.state.homeQuery || '').trim();
+        const folders = this.state.homeFolders || [];
+        const tracks = this.state.homeTracks || [];
+
+        if (folders.length === 0 && tracks.length === 0) {
+            const empty = document.createElement('div');
+            empty.style.cssText = 'grid-column:1/-1; color:#94a3b8; padding:12px 4px; font-size:0.9rem;';
+            empty.textContent = query
+                ? `No se encontraron resultados locales para "${query}".`
+                : (this.hasPermission()
+                    ? 'Aún no hay archivos locales indexados. Pulsa "Sincronizar" para explorar tu almacenamiento interno.'
+                    : 'Concede permiso de almacenamiento para mostrar tus carpetas y pistas locales.');
+            grid.appendChild(empty);
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        const foldersToShow = query ? folders.slice(0, 8) : folders.slice(0, 12);
+        foldersToShow.forEach((f) => frag.appendChild(this._createFolderCard(f)));
+
+        const tracksToShow = query ? tracks.slice(0, 14) : (foldersToShow.length === 0 ? tracks.slice(0, 12) : []);
+        tracksToShow.forEach((t, idx) => frag.appendChild(this._createTrackRow(t, tracksToShow, idx)));
+
+        grid.appendChild(frag);
+    },
+
+    _renderExplorerContent() {
+        const foldersSection = document.getElementById('localFoldersSection');
+        const foldersGrid = document.getElementById('localFoldersGrid');
+        const tracksSection = document.getElementById('localTracksSection');
+        const tracksList = document.getElementById('localTracksList');
+        const foldersTitle = document.getElementById('localFoldersTitle');
+        const tracksTitle = document.getElementById('localTracksTitle');
+        if (!foldersGrid || !tracksList) return;
+
+        foldersGrid.innerHTML = '';
+        tracksList.innerHTML = '';
+
+        const uiFilter = this.state.explorerFilter || 'all';
+        const showFolders = !this.state.currentFolderPath && (uiFilter === 'all' || uiFilter === 'folders');
+        const showTracks = uiFilter !== 'folders';
+
+        const folders = this.state.explorerFolders || [];
+        const tracks = this.state.explorerTracks || [];
+
+        if (foldersSection) {
+            foldersSection.style.display = showFolders ? 'block' : 'none';
+        }
+        if (foldersTitle) {
+            foldersTitle.textContent = `Carpetas indexadas (${folders.length})`;
+        }
+        if (showFolders) {
+            if (folders.length === 0) {
+                const emptyF = document.createElement('div');
+                emptyF.style.cssText = 'grid-column:1/-1; color:#94a3b8; padding:10px 4px;';
+                emptyF.textContent = 'No hay carpetas que coincidan con el filtro.';
+                foldersGrid.appendChild(emptyF);
+            } else {
+                const fFrag = document.createDocumentFragment();
+                folders.forEach((f) => fFrag.appendChild(this._createFolderCard(f)));
+                foldersGrid.appendChild(fFrag);
+            }
+        }
+
+        if (tracksSection) {
+            tracksSection.style.display = showTracks ? 'block' : 'none';
+        }
+        if (tracksTitle) {
+            tracksTitle.textContent = this.state.currentFolderPath
+                ? `Archivos en carpeta (${tracks.length})`
+                : `Pistas y Vídeos (${tracks.length})`;
+        }
+        if (showTracks) {
+            if (tracks.length === 0) {
+                const emptyT = document.createElement('div');
+                emptyT.style.cssText = 'color:#94a3b8; padding:12px 4px;';
+                emptyT.textContent = 'No se encontraron pistas ni vídeos en esta vista.';
+                tracksList.appendChild(emptyT);
+            } else {
+                const tFrag = document.createDocumentFragment();
+                tracks.forEach((t, idx) => tFrag.appendChild(this._createTrackRow(t, tracks, idx)));
+                tracksList.appendChild(tFrag);
+            }
+        }
+    },
+
+    _createFolderCard(folder) {
+        const card = document.createElement('div');
+        card.className = 'local-folder-card';
+        card.tabIndex = 0;
+
+        const coverWrap = document.createElement('div');
+        coverWrap.className = 'local-folder-cover-wrap';
+
+        if (folder.coverUrl) {
+            const img = document.createElement('img');
+            img.src = folder.coverUrl;
+            img.alt = folder.folderName || 'Carpeta';
+            img.loading = 'lazy';
+            img.onerror = () => {
+                img.remove();
+                const ph = document.createElement('div');
+                ph.className = 'local-cover-placeholder';
+                ph.textContent = '📁';
+                coverWrap.appendChild(ph);
+            };
+            coverWrap.appendChild(img);
+        } else {
+            const ph = document.createElement('div');
+            ph.className = 'local-cover-placeholder';
+            ph.textContent = (folder.audioCount || 0) >= (folder.videoCount || 0) ? '🎵' : '🎬';
+            coverWrap.appendChild(ph);
+        }
+
+        const badge = document.createElement('span');
+        badge.className = 'local-type-badge';
+        badge.textContent = `${folder.itemCount || 0} elem.`;
+        coverWrap.appendChild(badge);
+
+        const body = document.createElement('div');
+        body.className = 'local-folder-body';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'local-folder-name';
+        nameEl.textContent = folder.folderName || 'Carpeta';
+
+        const metaEl = document.createElement('div');
+        metaEl.className = 'local-folder-meta';
+        const parts = [];
+        if (folder.audioCount > 0) parts.push(`${folder.audioCount} audio`);
+        if (folder.videoCount > 0) parts.push(`${folder.videoCount} vídeo`);
+        parts.push(this._formatBytes(folder.totalSizeBytes || 0));
+        metaEl.textContent = parts.join(' · ');
+
+        body.appendChild(nameEl);
+        body.appendChild(metaEl);
+        card.appendChild(coverWrap);
+        card.appendChild(body);
+
+        const openAction = () => this.openExplorer(folder.folderPath);
+        card.onclick = openAction;
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openAction();
+            }
+        });
+        return card;
+    },
+
+    _createTrackRow(track, sourceList, sourceIndex) {
+        const row = document.createElement('div');
+        row.className = 'local-track-row';
+        row.tabIndex = 0;
+
+        const thumb = document.createElement('div');
+        thumb.className = 'local-track-thumb';
+        if (track.coverUrl) {
+            const img = document.createElement('img');
+            img.src = track.coverUrl;
+            img.alt = track.title || track.fileName || 'Carátula';
+            img.loading = 'lazy';
+            img.onerror = () => {
+                img.remove();
+                thumb.textContent = track.mediaType === 'audio' ? '🎵' : '🎬';
+            };
+            thumb.appendChild(img);
+        } else {
+            thumb.textContent = track.mediaType === 'audio' ? '🎵' : '🎬';
+        }
+
+        const info = document.createElement('div');
+        info.className = 'local-track-info';
+
+        const title = document.createElement('div');
+        title.className = 'local-track-title';
+        title.textContent = track.title || track.fileName || 'Archivo';
+
+        const sub = document.createElement('div');
+        sub.className = 'local-track-sub';
+        const subParts = [];
+        if (track.artist) subParts.push(track.artist);
+        if (track.album) subParts.push(track.album);
+        if (track.folderName) subParts.push(track.folderName);
+        if (subParts.length === 0) subParts.push(track.fileName || '');
+        sub.textContent = subParts.join(' · ');
+
+        info.appendChild(title);
+        info.appendChild(sub);
+
+        const badges = document.createElement('div');
+        badges.className = 'local-track-badges';
+
+        const typeChip = document.createElement('span');
+        typeChip.className = `local-meta-chip ${track.mediaType === 'audio' ? 'audio' : 'video'}`;
+        typeChip.textContent = track.mediaType === 'audio' ? 'AUDIO' : 'VÍDEO';
+        badges.appendChild(typeChip);
+
+        if (track.durationMs > 0) {
+            const durChip = document.createElement('span');
+            durChip.className = 'local-meta-chip';
+            durChip.textContent = this._formatSeconds(track.durationMs / 1000);
+            badges.appendChild(durChip);
+        }
+
+        const sizeChip = document.createElement('span');
+        sizeChip.className = 'local-meta-chip';
+        sizeChip.textContent = this._formatBytes(track.sizeBytes || 0);
+        badges.appendChild(sizeChip);
+
+        row.appendChild(thumb);
+        row.appendChild(info);
+        row.appendChild(badges);
+
+        const playAction = () => this.playTrack(track, sourceList, sourceIndex);
+        row.onclick = playAction;
+        row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                playAction();
+            }
+        });
+        return row;
+    },
+
+    playTrack(track, sourceList = [], sourceIndex = -1) {
+        if (!track) return;
+        let selectedPlayer = localStorage.getItem('selected_player') || 'interno';
+        if (window.AndroidBridge && typeof window.AndroidBridge.getSelectedPlayer === 'function') {
+            try { selectedPlayer = window.AndroidBridge.getSelectedPlayer() || selectedPlayer; } catch (e) {}
+        }
+
+        if (track.mediaType === 'audio' && selectedPlayer === 'interno') {
+            const audioOnly = (Array.isArray(sourceList) ? sourceList : []).filter((t) => t.mediaType === 'audio');
+            this.state.audioQueue = audioOnly.length > 0 ? audioOnly : [track];
+            const foundIdx = this.state.audioQueue.findIndex((t) => t.filePath === track.filePath);
+            this.state.audioQueueIndex = foundIdx >= 0 ? foundIdx : 0;
+            this._startDockedAudio(track);
+            return;
+        }
+
+        if (window.AndroidBridge && typeof window.AndroidBridge.openLocalMediaFile === 'function') {
+            window.AndroidBridge.openLocalMediaFile(
+                track.filePath || '',
+                track.contentUri || '',
+                track.mediaType || 'video',
+                track.title || track.fileName || '',
+                track.coverUrl || '',
+                selectedPlayer
+            );
+        } else {
+            showNotification(`Reproduciendo: ${track.title || track.fileName}`);
+        }
+    },
+
+    _startDockedAudio(track) {
+        const audio = document.getElementById('localAudioElement');
+        const bar = document.getElementById('localAudioPlayerBar');
+        const cover = document.getElementById('localAudioCover');
+        const titleEl = document.getElementById('localAudioTitle');
+        const subEl = document.getElementById('localAudioSubtitle');
+        if (!audio || !bar) return;
+
+        const fileSrc = track.filePath && track.filePath.startsWith('/') ? `file://${encodeURI(track.filePath)}` : '';
+        const primarySrc = (track.contentUri && track.contentUri.startsWith('content://'))
+            ? track.contentUri
+            : (fileSrc || track.contentUri || '');
+        const fallbackSrc = (primarySrc !== fileSrc && fileSrc) ? fileSrc : (track.contentUri || '');
+
+        this.state.currentAudioPath = track.filePath || '';
+        audio.dataset.fallbackSrc = fallbackSrc;
+        audio.src = primarySrc;
+
+        if (cover) {
+            if (track.coverUrl) {
+                cover.src = track.coverUrl;
+                cover.style.display = 'block';
+            } else {
+                cover.style.display = 'none';
+            }
+        }
+        if (titleEl) titleEl.textContent = track.title || track.fileName || 'Audio local';
+        if (subEl) subEl.textContent = [track.artist, track.album, track.folderName].filter(Boolean).join(' · ') || 'Almacenamiento Interno';
+        bar.style.display = 'flex';
+        audio.play().catch((err) => {
+            console.warn('Error al reproducir audio local:', err);
+        });
+    },
+
+    playRelativeAudio(delta) {
+        const q = this.state.audioQueue || [];
+        if (q.length === 0) return false;
+        const nextIdx = this.state.audioQueueIndex + delta;
+        if (nextIdx < 0 || nextIdx >= q.length) return false;
+        this.state.audioQueueIndex = nextIdx;
+        this._startDockedAudio(q[nextIdx]);
+        return true;
+    },
+
+    _formatSeconds(totalSec) {
+        const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+        return `${m}:${String(sec).padStart(2, '0')}`;
+    },
+
+    _formatBytes(bytes) {
+        const b = Number(bytes) || 0;
+        if (b < 1024) return `${b} B`;
+        if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
+        if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+};
+
+window.LocalStorageManager = LocalStorageManager;
+window.openLocalStorageExplorer = (folderPath = '') => LocalStorageManager.openExplorer(folderPath);
 
 // Carga directa de portadas en DOMContentLoaded
 if (document.readyState === 'loading') {

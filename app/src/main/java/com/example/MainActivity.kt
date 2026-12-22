@@ -150,6 +150,37 @@ class MainActivity : ComponentActivity() {
     private var isWebViewPausedByLifecycle: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val webdavHttpClient: OkHttpClient by lazy { WebDavClientHelper.httpClient }
+    private val localMediaRepo: LocalMediaRepository by lazy { LocalMediaRepository(applicationContext) }
+    private val localMediaSyncEngine: LocalMediaSyncEngine by lazy { LocalMediaSyncEngine(applicationContext, localMediaRepo) }
+
+    private fun requiredLocalMediaPermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    private fun hasLocalMediaPermission(): Boolean {
+        val perms = requiredLocalMediaPermissions()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private val requestLocalMediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it } || hasLocalMediaPermission()
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.onLocalStoragePermissionResult && window.onLocalStoragePermissionResult($granted);",
+                null
+            )
+        }
+    }
 
     private val requestNotifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -448,6 +479,29 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> handler?.cancel()
                 }
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                if (url.startsWith(LocalMediaRepository.LOCAL_COVER_ORIGIN)) {
+                    val fileName = url.removePrefix(LocalMediaRepository.LOCAL_COVER_ORIGIN).substringBefore('?')
+                    val safeFile = File(localMediaRepo.coversDir, File(fileName).name)
+                    if (safeFile.exists() && safeFile.isFile) {
+                        return try {
+                            WebResourceResponse(
+                                "image/jpeg",
+                                null,
+                                200,
+                                "OK",
+                                mapOf("Cache-Control" to "public, max-age=31536000"),
+                                safeFile.inputStream()
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -2263,6 +2317,7 @@ class MainActivity : ComponentActivity() {
             unregisterReceiver(screenStateReceiver)
         } catch (_: Exception) {}
         mainHandler.removeCallbacksAndMessages(null)
+        localMediaSyncEngine.cancelSync()
         stopNativeRadio()
         PlaybackKeepAliveService.stop(this)
         rootContainer.removeAllViews()
@@ -3676,6 +3731,246 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 DiagnosticLogger.logError("EXPORT_JSON", "Error abriendo selector de archivo JSON", e)
                 false
+            }
+        }
+
+        @JavascriptInterface
+        fun hasLocalStoragePermission(): Boolean {
+            return hasLocalMediaPermission()
+        }
+
+        @JavascriptInterface
+        fun requestLocalStoragePermission() {
+            runOnUiThread {
+                if (hasLocalMediaPermission()) {
+                    webView.evaluateJavascript(
+                        "window.onLocalStoragePermissionResult && window.onLocalStoragePermissionResult(true);",
+                        null
+                    )
+                } else {
+                    try {
+                        requestLocalMediaPermissionLauncher.launch(requiredLocalMediaPermissions())
+                    } catch (e: Exception) {
+                        DiagnosticLogger.logError("LOCAL_PERM", "Error solicitando permisos de almacenamiento", e)
+                        webView.evaluateJavascript(
+                            "window.onLocalStoragePermissionResult && window.onLocalStoragePermissionResult(false);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun loadLocalStorageSnapshotAsync(
+            callbackId: String,
+            filterType: String,
+            folderPath: String,
+            limit: Int,
+            offset: Int
+        ) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val json = try {
+                    localMediaRepo.getSnapshotJson(filterType, folderPath, limit, offset)
+                } catch (e: Exception) {
+                    DiagnosticLogger.logError("LOCAL_SQLITE_READ", "Error leyendo índice local", e)
+                    JSONObject().apply {
+                        put("error", e.message ?: "Error leyendo índice SQLite")
+                        put("folders", JSONArray())
+                        put("tracks", JSONArray())
+                    }.toString()
+                }
+                val cbQuoted = JSONObject.quote(callbackId)
+                val payloadQuoted = JSONObject.quote(json)
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "window.onLocalStorageData && window.onLocalStorageData($cbQuoted, $payloadQuoted);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun searchLocalStorageAsync(callbackId: String, query: String, filterType: String) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val json = try {
+                    localMediaRepo.searchJson(query, filterType, 140)
+                } catch (e: Exception) {
+                    DiagnosticLogger.logError("LOCAL_SQLITE_SEARCH", "Error buscando en índice local", e)
+                    JSONObject().apply {
+                        put("query", query)
+                        put("folders", JSONArray())
+                        put("tracks", JSONArray())
+                    }.toString()
+                }
+                val cbQuoted = JSONObject.quote(callbackId)
+                val payloadQuoted = JSONObject.quote(json)
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "window.onLocalStorageData && window.onLocalStorageData($cbQuoted, $payloadQuoted);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun isLocalIncrementalSyncRunning(): Boolean {
+            return localMediaSyncEngine.isRunning()
+        }
+
+        @JavascriptInterface
+        fun cancelLocalIncrementalSync() {
+            localMediaSyncEngine.cancelSync()
+        }
+
+        @JavascriptInterface
+        fun startLocalIncrementalSync(forceFull: Boolean): Boolean {
+            if (!hasLocalMediaPermission()) {
+                requestLocalStoragePermission()
+                return false
+            }
+            return localMediaSyncEngine.startIncrementalSync(
+                forceFull = forceFull,
+                listener = object : LocalMediaSyncEngine.SyncListener {
+                    override fun onProgress(progressJson: String) {
+                        val quoted = JSONObject.quote(progressJson)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                webView.evaluateJavascript(
+                                    "window.onLocalIndexProgress && window.onLocalIndexProgress($quoted);",
+                                    null
+                                )
+                            }
+                        }
+                    }
+
+                    override fun onPartialBatch(batchJson: String) {
+                        val quoted = JSONObject.quote(batchJson)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                webView.evaluateJavascript(
+                                    "window.onLocalIndexPartialBatch && window.onLocalIndexPartialBatch($quoted);",
+                                    null
+                                )
+                            }
+                        }
+                    }
+
+                    override fun onCompleted(summaryJson: String) {
+                        val quoted = JSONObject.quote(summaryJson)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                webView.evaluateJavascript(
+                                    "window.onLocalIndexCompleted && window.onLocalIndexCompleted($quoted);",
+                                    null
+                                )
+                            }
+                        }
+                    }
+
+                    override fun onError(message: String) {
+                        val quoted = JSONObject.quote(message)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                webView.evaluateJavascript(
+                                    "window.onLocalIndexError && window.onLocalIndexError($quoted);",
+                                    null
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+
+        @JavascriptInterface
+        fun openLocalMediaFile(
+            filePath: String,
+            contentUri: String,
+            mediaType: String,
+            title: String,
+            coverUrl: String,
+            mode: String
+        ) {
+            runOnUiThread {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastLaunchTime < 650L) return@runOnUiThread
+                lastLaunchTime = now
+
+                val resolvedInternalTarget = when {
+                    filePath.isNotBlank() && File(filePath).exists() -> Uri.fromFile(File(filePath)).toString()
+                    contentUri.isNotBlank() -> contentUri
+                    else -> filePath
+                }
+
+                if (mode.equals("interno", ignoreCase = true) || mode.equals("internal", ignoreCase = true)) {
+                    try {
+                        val intent = Intent(context, InternalPlayerActivity::class.java).apply {
+                            putExtra("video_url", resolvedInternalTarget)
+                            putExtra("title", title.ifBlank { File(filePath).nameWithoutExtension })
+                            putExtra("poster_url", coverUrl)
+                            putExtra("resume_position", 0L)
+                            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        }
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        DiagnosticLogger.logError("LOCAL_PLAYER", "Error abriendo archivo local", e)
+                        showToast("Error al abrir archivo local: ${e.message}")
+                    }
+                    return@runOnUiThread
+                }
+
+                // Reproductor externo: usar content:// URI o FileProvider para evitar FileUriExposedException
+                val externalUri: Uri = when {
+                    contentUri.startsWith("content://") -> Uri.parse(contentUri)
+                    filePath.isNotBlank() && File(filePath).exists() -> {
+                        try {
+                            androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                File(filePath)
+                            )
+                        } catch (_: Exception) {
+                            Uri.fromFile(File(filePath))
+                        }
+                    }
+                    else -> Uri.parse(resolvedInternalTarget)
+                }
+
+                val pkg = when (mode.lowercase()) {
+                    "vlc" -> "org.videolan.vlc"
+                    "mpv" -> "is.xyz.mpv"
+                    "nova" -> "org.courville.nova"
+                    else -> ""
+                }
+                val mime = if (mediaType == "audio") "audio/*" else "video/*"
+                val extIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndTypeAndNormalize(externalUri, mime)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (pkg.isNotEmpty()) setPackage(pkg)
+                }
+                try {
+                    if (isIntentResolvable(extIntent)) {
+                        context.startActivity(extIntent)
+                    } else {
+                        val chooser = Intent.createChooser(
+                            Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndTypeAndNormalize(externalUri, mime)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },
+                            "Reproducir con..."
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        context.startActivity(chooser)
+                    }
+                } catch (e: Exception) {
+                    showToast("No se pudo abrir el reproductor externo")
+                }
             }
         }
     }

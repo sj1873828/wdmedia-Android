@@ -338,12 +338,126 @@
                 <h2 class="section-title">Categorías</h2>
                 <div class="category-grid" id="categoriasGrid"></div>
             </section>
+            <section class="section fade-in" id="almacenamiento-interno-section">
+                <div class="local-section-header">
+                    <div class="local-section-title-wrap">
+                        <h2 class="section-title" style="margin-bottom:0;">Almacenamiento Interno</h2>
+                        <span id="homeLocalStatsBadge" class="local-stats-pill">SQLite: cargando...</span>
+                    </div>
+                    <div class="local-section-actions">
+                        <button type="button" class="btn local-action-btn" id="homeLocalSyncBtn" tabindex="0">Sincronizar</button>
+                        <button type="button" class="btn local-action-btn local-btn-accent" id="homeLocalOpenExplorerBtn" tabindex="0">Explorar todo</button>
+                    </div>
+                </div>
+                <div class="local-search-row">
+                    <input type="text" id="homeLocalSearchInput" class="local-search-input" placeholder="Buscar en almacenamiento interno (título, artista, carpeta, archivo)..." tabindex="0">
+                    <button type="button" id="homeLocalClearSearchBtn" class="local-clear-btn" style="display:none;" tabindex="0" title="Limpiar búsqueda">✕</button>
+                </div>
+                <div id="homeLocalPermissionBanner" class="local-perm-banner" style="display:none;">
+                    <span>Activa el permiso de medios para indexar y mostrar música y vídeos del almacenamiento interno.</span>
+                    <button type="button" id="homeLocalGrantPermBtn" class="local-btn-accent" tabindex="0">Permitir acceso</button>
+                </div>
+                <div id="homeLocalSyncProgress" class="local-sync-progress-card" style="display:none;">
+                    <div class="local-sync-top">
+                        <span id="homeLocalSyncPhase" class="local-sync-phase">Sincronizando almacenamiento interno...</span>
+                        <span id="homeLocalSyncPercent" class="local-sync-percent">0%</span>
+                    </div>
+                    <div class="local-progress-track">
+                        <div id="homeLocalProgressFill" class="local-progress-fill" style="width:0%;"></div>
+                    </div>
+                    <div class="local-sync-meta-row">
+                        <span id="homeLocalSyncFolder" class="local-sync-folder"></span>
+                        <span id="homeLocalSyncCounters" class="local-sync-counters"></span>
+                    </div>
+                </div>
+                <div id="homeLocalPreviewGrid" class="local-home-grid"></div>
+            </section>
             <section class="section fade-in" id="recientes-section">
                 <h2 class="section-title">Reproducido Recientemente</h2>
                 <div class="recent-grid" id="carruselContainer"></div>
                 <div class="action-buttons"><button class="btn" id="btnRefreshHome" tabindex="0" onclick="refreshHomePage()"><svg viewBox="0 0 24 24" class="btn-icon-svg" style="width: 18px; height: 18px; vertical-align: middle; margin-right: 6px;" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="loading" id="loadingSpinner" style="display: none;"></span><span id="refreshText">Actualizar</span></button></div>
             </section>
         </main>
+    </div>
+
+    <div id="local-storage-view" style="display: none;">
+        <div class="local-explorer-container">
+            <div class="local-explorer-topbar">
+                <div class="local-explorer-nav">
+                    <button type="button" id="localBackBtn" class="btn-action" tabindex="0">← Atrás</button>
+                    <button type="button" id="localHomeBtn" class="btn-action" tabindex="0">Inicio</button>
+                    <div id="localBreadcrumb" class="local-breadcrumb">Almacenamiento Interno</div>
+                </div>
+                <div class="local-explorer-sync-actions">
+                    <button type="button" id="localSyncIncrementalBtn" class="btn-action local-btn-accent" tabindex="0">Sincronizar cambios</button>
+                    <button type="button" id="localSyncFullBtn" class="btn-action" tabindex="0">Reindexar todo</button>
+                    <button type="button" id="localSyncCancelBtn" class="btn-action local-btn-danger" style="display:none;" tabindex="0">Detener</button>
+                </div>
+            </div>
+
+            <div id="localViewPermissionBanner" class="local-perm-banner" style="display:none;">
+                <span>Se requiere permiso de acceso a audio y vídeo para escanear el almacenamiento interno.</span>
+                <button type="button" id="localViewGrantPermBtn" class="local-btn-accent" tabindex="0">Conceder permiso</button>
+            </div>
+
+            <div id="localViewSyncProgress" class="local-sync-progress-card" style="display:none;">
+                <div class="local-sync-top">
+                    <span id="localViewSyncPhase" class="local-sync-phase">Preparando sincronización...</span>
+                    <span id="localViewSyncPercent" class="local-sync-percent">0%</span>
+                </div>
+                <div class="local-progress-track">
+                    <div id="localViewProgressFill" class="local-progress-fill" style="width:0%;"></div>
+                </div>
+                <div class="local-sync-meta-row">
+                    <span id="localViewSyncFolder" class="local-sync-folder"></span>
+                    <span id="localViewSyncCounters" class="local-sync-counters"></span>
+                </div>
+            </div>
+
+            <div class="local-filter-toolbar">
+                <div class="local-search-row" style="flex:1; margin-bottom:0;">
+                    <input type="text" id="localSearchInput" class="local-search-input" placeholder="Buscar instantáneamente en SQLite (nombre, artista, álbum, carpeta)..." tabindex="0">
+                    <button type="button" id="localClearSearchBtn" class="local-clear-btn" style="display:none;" tabindex="0" title="Limpiar">✕</button>
+                </div>
+                <div class="local-filter-tabs" id="localFilterTabs">
+                    <button type="button" class="local-filter-tab active" data-filter="all" tabindex="0">Todo</button>
+                    <button type="button" class="local-filter-tab" data-filter="folders" tabindex="0">Carpetas</button>
+                    <button type="button" class="local-filter-tab" data-filter="audio" tabindex="0">Audio</button>
+                    <button type="button" class="local-filter-tab" data-filter="video" tabindex="0">Vídeo</button>
+                </div>
+            </div>
+
+            <div id="localViewStatsSummary" class="local-stats-summary"></div>
+
+            <div id="localFoldersSection" class="local-sub-section">
+                <h3 class="list-title" id="localFoldersTitle">Carpetas indexadas</h3>
+                <div id="localFoldersGrid" class="local-folders-grid"></div>
+            </div>
+
+            <div id="localTracksSection" class="local-sub-section">
+                <h3 class="list-title" id="localTracksTitle">Pistas y Vídeos</h3>
+                <div id="localTracksList" class="local-tracks-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="localAudioPlayerBar" class="local-audio-bar" style="display:none;">
+        <img id="localAudioCover" class="local-audio-cover" src="" alt="Carátula">
+        <div class="local-audio-meta">
+            <div id="localAudioTitle" class="local-audio-title">Sin reproducción</div>
+            <div id="localAudioSubtitle" class="local-audio-subtitle"></div>
+            <div class="local-audio-progress-wrap" id="localAudioProgressWrap" tabindex="0">
+                <div id="localAudioProgressFill" class="local-audio-progress-fill"></div>
+            </div>
+        </div>
+        <div class="local-audio-controls">
+            <span id="localAudioTime" class="local-audio-time">0:00 / 0:00</span>
+            <button type="button" id="localAudioPrevBtn" class="local-audio-btn" tabindex="0" title="Anterior">⏮</button>
+            <button type="button" id="localAudioPlayBtn" class="local-audio-btn local-audio-play" tabindex="0" title="Reproducir / Pausar">▶</button>
+            <button type="button" id="localAudioNextBtn" class="local-audio-btn" tabindex="0" title="Siguiente">⏭</button>
+            <button type="button" id="localAudioCloseBtn" class="local-audio-btn" tabindex="0" title="Cerrar">✕</button>
+        </div>
+        <audio id="localAudioElement" preload="metadata"></audio>
     </div>
 
     <div id="gallery-view" style="display: none;">
